@@ -125,7 +125,7 @@
       return out;
     }
 
-    var m = Math.min(steps || 5, visible);
+    var m = Math.min(steps || (ramp.length >= 3 ? ramp.length : 5), visible);
     var groups = rampStops(ramp, m);
     var sizes = distribute(visible, m);
     var gi = 0, used = 0, open = false;
@@ -239,26 +239,50 @@
 
   /* --------------------------------------------------------------- state */
 
+  /* the four rungs are positional, not decorative: 01 palest runs the small
+     marks and apostrophes, 02 body is running prose, 03 emphasis carries the
+     lines that need weight, 04 weight is the darkest and reads near-invisible
+     on a dark dash — deliberate house style, not a bug. */
+  var ROLES = ['palest', 'body', 'emphasis', 'weight'];
+
   var SEED = [
-    { id: 'riley', name: 'riley', slug: 'riley-dunne', ramp: ['#847977', '#6e7798'] },
-    { id: 'dez', name: 'dez', slug: 'dez-delacuruz', ramp: ['#6e6b38', '#961818'] },
-    { id: 'ensane', name: 'ensane', slug: 'ensane', ramp: ['#86768a', '#591111'] },
-    { id: 'cainiris', name: 'cain & iris', slug: 'unfaes', ramp: ['#544537', '#977f5d'] },
+    { id: 'juniper', name: 'juniper', slug: 'erotiyk', ramp: ['#c7acc3', '#a2709b', '#874f7e', '#510d44'] },
+    { id: 'anastasia', name: 'anastasia', slug: 'dytzies', ramp: ['#ba979a', '#a0747a', '#85535a', '#6e2f37'] },
+    { id: 'jonah', name: 'jonah', slug: 'wrekdt', ramp: ['#debc67', '#a05e33', '#812f19', '#630000'] },
     { id: 'structural', name: 'structural', slug: 'greys', ramp: ['#b8b8b8', '#939393'] }
   ];
 
+  /* palettes stored by an older build carried these placeholder ids; if that is
+     all the browser has, take the new seed instead of stranding them */
+  var LEGACY_IDS = ['riley', 'dez', 'ensane', 'cainiris'];
+
   var KEY = 'typesetter.palettes.v1';
-  var state = { palettes: load(), active: 'riley', perLetter: null, theme: 'dark' };
+  var state = { palettes: load(), active: 'juniper', perLetter: null, theme: 'dark' };
+
+  function cloneSeed() {
+    return SEED.map(function (p) {
+      return { id: p.id, name: p.name, slug: p.slug, ramp: p.ramp.slice() };
+    });
+  }
+
+  function roleOf(pal, i) {
+    return pal.ramp.length === ROLES.length ? ROLES[i] : '';
+  }
 
   function load() {
     try {
       var raw = localStorage.getItem(KEY);
       if (raw) {
         var parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length) return parsed;
+        if (Array.isArray(parsed) && parsed.length) {
+          var onlyPlaceholders = parsed.every(function (x) {
+            return LEGACY_IDS.indexOf(x.id) !== -1 || x.id === 'structural';
+          });
+          if (!onlyPlaceholders) return parsed;
+        }
       }
     } catch (e) { /* private mode, corrupt json — seed wins */ }
-    return SEED.map(function (p) { return { id: p.id, name: p.name, slug: p.slug, ramp: p.ramp.slice() }; });
+    return cloneSeed();
   }
 
   function save() {
@@ -320,7 +344,8 @@
           b.type = 'button';
           b.className = 'sw';
           b.style.background = hex;
-          b.title = hex + ' — colour the selection';
+          var role = roleOf(pal, pal.ramp.indexOf(hex));
+          b.title = (role ? role + ' · ' : '') + hex + ' — colour the selection';
           b.addEventListener('mousedown', function (e) { e.preventDefault(); });
           b.addEventListener('click', function () {
             state.active = pal.id;
@@ -561,7 +586,8 @@
 
         var ramp = document.createElement('input');
         ramp.value = pal.ramp.join(' ');
-        ramp.setAttribute('aria-label', 'ramp hexes');
+        ramp.setAttribute('aria-label', 'ramp hexes, palest to weight');
+        ramp.title = 'ramp: ' + (pal.ramp.length === ROLES.length ? ROLES.join(' · ') : 'light → dark');
         ramp.addEventListener('input', function () {
           var parts = ramp.value.split(/[\s,]+/).filter(Boolean).map(function (h) {
             return checkHex(h) || null;
@@ -612,7 +638,7 @@
 
     document.getElementById('reset-palettes').addEventListener('click', function () {
       if (!window.confirm('reset palettes to the seed set?')) return;
-      state.palettes = SEED.map(function (p) { return { id: p.id, name: p.name, slug: p.slug, ramp: p.ramp.slice() }; });
+      state.palettes = cloneSeed();
       save(); renderEditor(); renderPalettes(); sync();
     });
 
