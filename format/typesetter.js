@@ -629,9 +629,10 @@
     function currentHTML() { return normalizeHTML(pad.innerHTML); }
 
     function renderPreview(html) {
+      var face = '15px/1.55 "Helvetica Neue",HelveticaNeue,Helvetica,Arial,sans-serif';
       var css = state.theme === 'dark'
-        ? 'body{margin:0;padding:24px 26px;background:#16181a;color:#d7d3cc;font:15px/1.8 Georgia,"Times New Roman",serif}a{color:#a9b978}small{font-size:.85em}'
-        : 'body{margin:0;padding:24px 26px;background:#fbfaf8;color:#1c1c1c;font:15px/1.8 Georgia,"Times New Roman",serif}a{color:#8a5a00}small{font-size:.85em}';
+        ? 'body{margin:0;padding:24px 26px;background:#16181a;color:#d7d3cc;font:' + face + '}a{color:#a9b978}small{font-size:.85em}'
+        : 'body{margin:0;padding:24px 26px;background:#fbfaf8;color:#1c1c1c;font:' + face + '}a{color:#8a5a00}small{font-size:.85em}';
       preview.srcdoc = '<!doctype html><meta charset="utf-8"><style>' + css +
         'body{word-wrap:break-word}</style><body>' + (html || '<span style="color:#6d6a65;font-family:system-ui;font-size:12px">nothing yet</span>');
     }

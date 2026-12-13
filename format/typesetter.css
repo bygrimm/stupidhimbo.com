@@ -14,6 +14,9 @@
   --dim: #6d7660;
   --body: 'Inter', system-ui, sans-serif;
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
+  /* tumblr's own post text: Helvetica Neue on mac, Helvetica/Arial elsewhere.
+     the pad and the preview both run in this so what you type is what posts. */
+  --post-font: 'Helvetica Neue', HelveticaNeue, Helvetica, Arial, sans-serif;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -140,7 +143,8 @@ button:focus-visible, [contenteditable]:focus-visible, input:focus-visible {
 .pad {
   min-height: 210px; max-height: 46svh; overflow: auto;
   padding: .9rem 1rem; border: 1px solid var(--line);
-  background: #0c0e0b; font-size: .94rem; line-height: 1.85; white-space: pre-wrap;
+  background: #0c0e0b; font-family: var(--post-font);
+  font-size: 15px; line-height: 1.55; white-space: pre-wrap;
   word-break: break-word;
 }
 .pad:empty::before { content: attr(data-placeholder); color: var(--dim); font-size: .8rem; }
