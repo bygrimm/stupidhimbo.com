@@ -141,6 +141,20 @@
 
   /* N spaces between words. a run of two or more serialises to &nbsp; so it
      still renders after the post is pasted — one space stays a space. */
+  function isColourEl(el) {
+    return !!el && el.nodeType === 1 && /color\s*:/.test(el.getAttribute('style') || '');
+  }
+
+  /* does the run already carry this mark? used to make ⌘U a toggle */
+  function carriesMark(text, key) {
+    var cp = String.fromCodePoint(MARKS[key]);
+    var chars = Array.from(text);
+    for (var i = 0; i < chars.length; i++) {
+      if (chars[i] === cp) return true;
+    }
+    return false;
+  }
+
   function respaceText(text, n) {
     return String(text).replace(/[ \t\u00a0]{1,}/g, new Array(n + 1).join(' '));
   }
@@ -574,6 +588,83 @@
       btn.addEventListener('click', function () { insertChar(btn.dataset.insert); });
     });
 
+    /* strip colour from the selection: a colour span that straddles the
+       selection gets split first, so the slice loses colour while the rest of
+       the run keeps it. selection covering whole spans just unwraps them. */
+    function clearColourSelection() {
+      var r = liveRange();
+      if (!r) {
+        var n = 0;
+        Array.prototype.forEach.call(pad.querySelectorAll('span'), function (s) {
+          if (isColourEl(s)) { n++; unwrap(s); }
+        });
+        sync();
+        flash(n ? 'colour cleared from the post' : 'nothing coloured here');
+        return;
+      }
+
+      var holder = wrapSelection(r, function () {
+        var s = document.createElement('span');
+        s.className = 'ts-run';
+        return s;
+      });
+
+      var node = holder.parentNode, ancestors = [];
+      while (node && node !== pad) {
+        if (isColourEl(node)) ancestors.push(node);
+        node = node.parentNode;
+      }
+      ancestors.reverse().forEach(function (A) {
+        var head = document.createRange();
+        head.setStart(A, 0);
+        head.setEndBefore(holder);
+        var headFrag = head.extractContents();
+        if (headFrag.childNodes.length) {
+          var hc = A.cloneNode(false);
+          hc.appendChild(headFrag);
+          A.parentNode.insertBefore(hc, A);
+        }
+        var tail = document.createRange();
+        tail.setStartAfter(holder);
+        tail.setEnd(A, A.childNodes.length);
+        var tailFrag = tail.extractContents();
+        if (tailFrag.childNodes.length) {
+          var tc = A.cloneNode(false);
+          tc.appendChild(tailFrag);
+          A.parentNode.insertBefore(tc, A.nextSibling);
+        }
+        if (isColourEl(A)) unwrap(A);
+      });
+
+      var removed = 0;
+      Array.prototype.forEach.call(holder.querySelectorAll('span'), function (s) {
+        if (isColourEl(s)) { removed++; unwrap(s); }
+      });
+
+      selectContents(holder);
+      sync();
+      flash(removed || ancestors.length ? 'colour cleared' : 'nothing coloured here');
+    }
+
+    /* ⌘U: toggle the underline mark on the selection, or on the word the
+       caret sits in when nothing is selected */
+    function toggleMarkSelection(key) {
+      var sel = window.getSelection();
+      var r = liveRange();
+      if (!r) {
+        if (!sel.rangeCount || !pad.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+          return flash('select some text first');
+        }
+        try {
+          sel.modify('move', 'backward', 'word');
+          sel.modify('extend', 'forward', 'word');
+        } catch (e) { return flash('select the words first'); }
+        r = liveRange();
+        if (!r) return flash('select some text first');
+      }
+      applyMarkSelection(key, carriesMark(r.toString(), key));
+    }
+
     function applyFontSelection(key) {
       var r = liveRange();
       if (!r) return flash('select some text first');
@@ -628,6 +719,10 @@
       });
     });
 
+    var uncolourBtn = document.getElementById('uncolour-btn');
+    uncolourBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    uncolourBtn.addEventListener('click', clearColourSelection);
+
     document.querySelectorAll('[data-fmt]').forEach(function (btn) {
       btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
       btn.addEventListener('click', function () {
@@ -667,6 +762,21 @@
         document.execCommand('insertLineBreak');
       }
     });
+    /* ⌘B / ⌘I stay native (execCommand keeps the typing state), ⌘U is ours
+       because underline here is a combining character, not text-decoration */
+    pad.addEventListener('keydown', function (e) {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      var k = (e.key || '').toLowerCase();
+      if (k === 'b' || k === 'i') {
+        e.preventDefault();
+        document.execCommand(k === 'b' ? 'bold' : 'italic');
+        sync();
+      } else if (k === 'u') {
+        e.preventDefault();
+        toggleMarkSelection('lowline');
+      }
+    });
+
     pad.addEventListener('paste', function (e) {
       e.preventDefault();
       var text = (e.clipboardData || window.clipboardData).getData('text/plain');
@@ -881,6 +991,7 @@
       applyMarkSelection: applyMarkSelection, doGradient: doGradient,
       wrapInline: wrapInline, applyFontSelection: applyFontSelection,
       respaceSelection: respaceSelection, insertChar: insertChar,
+      clearColourSelection: clearColourSelection, toggleMarkSelection: toggleMarkSelection,
       currentHTML: currentHTML, state: state
     };
   }
@@ -894,6 +1005,7 @@
     rampStops: rampStops, distribute: distribute,
     gradientLine: gradientLine, gradientHTML: gradientHTML,
     FONTS: FONTS, convertFont: convertFont, plainText: plainText, respaceText: respaceText,
+    carriesMark: carriesMark, isColourEl: isColourEl,
     normalizeHTML: normalizeHTML, fragText: fragText, escHtml: escHtml,
     SEED: SEED
   };
