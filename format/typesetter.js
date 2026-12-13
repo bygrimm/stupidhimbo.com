@@ -139,6 +139,12 @@
     return out;
   }
 
+  /* N spaces between words. a run of two or more serialises to &nbsp; so it
+     still renders after the post is pasted — one space stays a space. */
+  function respaceText(text, n) {
+    return String(text).replace(/[ \t\u00a0]{1,}/g, new Array(n + 1).join(' '));
+  }
+
   function escHtml(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
@@ -254,7 +260,11 @@
     });
 
     textNodesIn(root).forEach(function (t) {
-      t.nodeValue = t.nodeValue.replace(/\u00a0/g, ' ');
+      /* nbsp arrives from paste; a run of two or more real spaces becomes nbsp
+         on the way out, because html (and tumblr) collapses the extras */
+      t.nodeValue = t.nodeValue
+        .replace(/\u00a0/g, ' ')
+        .replace(/ {2,}/g, function (m) { return new Array(m.length + 1).join('\u00a0'); });
     });
 
     Array.prototype.forEach.call(root.querySelectorAll('span'), function (s) {
@@ -276,8 +286,9 @@
       .replace(/(\s*<br>\s*){3,}/g, '<br><br>')
       .replace(/^(\s*<br>\s*)+/, '')
       .replace(/(\s*<br>\s*)+$/, '')
-      .replace(/\s*\n\s*/g, ' ');
-    return out.trim();
+      .replace(/\s*\n\s*/g, ' ')
+      .trim();
+    return out.replace(/\u00a0/g, '&nbsp;');
   }
 
   /* --------------------------------------------------------------- state */
@@ -525,6 +536,43 @@
       selectContents(holder);
       sync();
     }
+
+    function respaceSelection(n) {
+      var r = liveRange();
+      if (!r) {
+        textNodesIn(pad).forEach(function (t) { t.nodeValue = respaceText(t.nodeValue, n); });
+        sync();
+        flash('every gap is now ×' + n);
+        return;
+      }
+      var el = wrapSelection(r, function () {
+        var s = document.createElement('span');
+        s.className = 'ts-run';
+        return s;
+      });
+      textNodesIn(el).forEach(function (t) { t.nodeValue = respaceText(t.nodeValue, n); });
+      selectContents(el);
+      sync();
+      flash('spaced ×' + n);
+    }
+
+    function insertChar(ch) {
+      var sel = window.getSelection();
+      var inside = sel.rangeCount && pad.contains(sel.getRangeAt(0).commonAncestorContainer);
+      if (!inside) return flash('put the cursor in the post first');
+      document.execCommand('insertText', false, ch);
+      sync();
+    }
+
+    document.querySelectorAll('[data-space]').forEach(function (btn) {
+      btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      btn.addEventListener('click', function () { respaceSelection(parseInt(btn.dataset.space, 10)); });
+    });
+
+    document.querySelectorAll('[data-insert]').forEach(function (btn) {
+      btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      btn.addEventListener('click', function () { insertChar(btn.dataset.insert); });
+    });
 
     function applyFontSelection(key) {
       var r = liveRange();
@@ -832,6 +880,7 @@
       pad: pad, sync: sync, colourSelection: colourSelection,
       applyMarkSelection: applyMarkSelection, doGradient: doGradient,
       wrapInline: wrapInline, applyFontSelection: applyFontSelection,
+      respaceSelection: respaceSelection, insertChar: insertChar,
       currentHTML: currentHTML, state: state
     };
   }
@@ -844,7 +893,7 @@
     hexToRgb: hexToRgb, checkHex: checkHex, rgbToHex: rgbToHex,
     rampStops: rampStops, distribute: distribute,
     gradientLine: gradientLine, gradientHTML: gradientHTML,
-    FONTS: FONTS, convertFont: convertFont, plainText: plainText,
+    FONTS: FONTS, convertFont: convertFont, plainText: plainText, respaceText: respaceText,
     normalizeHTML: normalizeHTML, fragText: fragText, escHtml: escHtml,
     SEED: SEED
   };
