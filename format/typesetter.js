@@ -292,6 +292,9 @@
     { id: 'juniper', name: 'juniper', slug: 'erotiyk', ramp: ['#c7acc3', '#a2709b', '#874f7e', '#510d44'] },
     { id: 'anastasia', name: 'anastasia', slug: 'dytzies', ramp: ['#ba979a', '#a0747a', '#85535a', '#6e2f37'] },
     { id: 'jonah', name: 'jonah', slug: 'wrekdt', ramp: ['#debc67', '#a05e33', '#812f19', '#630000'] },
+    /* dez is deliberately not a ladder — four job colours: cream decorates,
+       silver is prose, acid green carries names and bolds, oxblood is the floor */
+    { id: 'dez', name: 'dez', slug: 'iconik', ramp: ['#f8e4bb', '#9a9a9a', '#789422', '#730d11'] },
     { id: 'structural', name: 'structural', slug: 'greys', ramp: ['#b8b8b8', '#939393'] }
   ];
 
@@ -300,6 +303,11 @@
   var LEGACY_IDS = ['riley', 'dez', 'ensane', 'cainiris'];
 
   var KEY = 'typesetter.palettes.v1';
+  var VER_KEY = 'typesetter.seed.v1';
+  /* bump whenever SEED gains or changes an entry: stored palettes from an older
+     seed are merged up, so a browser that already saved a seed still gets the
+     new muse without losing anything rowan added by hand */
+  var SEED_VERSION = 2;
   var state = { palettes: load(), active: 'juniper', perLetter: null, theme: 'dark' };
 
   function cloneSeed() {
@@ -313,23 +321,41 @@
   }
 
   function load() {
+    var parsed = null;
     try {
       var raw = localStorage.getItem(KEY);
-      if (raw) {
-        var parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length) {
-          var onlyPlaceholders = parsed.every(function (x) {
-            return LEGACY_IDS.indexOf(x.id) !== -1 || x.id === 'structural';
-          });
-          if (!onlyPlaceholders) return parsed;
-        }
-      }
+      if (raw) parsed = JSON.parse(raw);
     } catch (e) { /* private mode, corrupt json — seed wins */ }
-    return cloneSeed();
+
+    if (!Array.isArray(parsed) || !parsed.length) return cloneSeed();
+
+    var onlyPlaceholders = parsed.every(function (x) {
+      return LEGACY_IDS.indexOf(x.id) !== -1 || x.id === 'structural';
+    });
+    if (onlyPlaceholders) return cloneSeed();
+
+    var seenVersion = 0;
+    try { seenVersion = parseInt(localStorage.getItem(VER_KEY), 10) || 0; } catch (e) {}
+
+    if (seenVersion < SEED_VERSION) {
+      var have = {};
+      parsed.forEach(function (x) { have[x.id] = true; });
+      SEED.forEach(function (s) {
+        if (!have[s.id]) parsed.push({ id: s.id, name: s.name, slug: s.slug, ramp: s.ramp.slice() });
+      });
+      try {
+        localStorage.setItem(KEY, JSON.stringify(parsed));
+        localStorage.setItem(VER_KEY, String(SEED_VERSION));
+      } catch (e) {}
+    }
+    return parsed;
   }
 
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state.palettes)); } catch (e) {}
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state.palettes));
+      localStorage.setItem(VER_KEY, String(SEED_VERSION));
+    } catch (e) {}
   }
 
   function activePalette() {
