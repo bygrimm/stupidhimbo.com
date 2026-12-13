@@ -1,0 +1,710 @@
+/* typesetter — colour post text from character palettes, lay real unicode
+   underlines, hand back tumblr-safe html. no dependencies.
+   the goatcounter tag in index.html loads from zgo.at without SRI the same
+   way every other page on this domain does; it is a first-party analytics
+   endpoint we control, so the CDN-compromise case does not apply. */
+(function () {
+  'use strict';
+
+  /* ---------------------------------------------------------------- marks */
+
+  var MARKS = {
+    lowline: 0x0332,
+    macron: 0x035f,
+    doubleline: 0x0333,
+    arrow: 0x0362,
+    seagull: 0x033c,
+    asterisk: 0x0359,
+    strike: 0x0335,
+    tilde: 0x0334
+  };
+  var MARK_CHARS = Object.keys(MARKS).map(function (k) {
+    return String.fromCodePoint(MARKS[k]);
+  });
+
+  function isWs(ch) { return /\s/.test(ch); }
+
+  /* attach a combining mark after every non-space character. stacking a
+     different mark is allowed; re-applying the same one is a no-op. */
+  function applyMark(text, key) {
+    var cp = String.fromCodePoint(MARKS[key]);
+    var chars = Array.from(text);
+    var out = '';
+    for (var i = 0; i < chars.length; i++) {
+      var ch = chars[i];
+      out += ch;
+      if (isWs(ch) || MARK_CHARS.indexOf(ch) !== -1) continue;
+      var j = i + 1;
+      var carried = false;
+      while (j < chars.length && MARK_CHARS.indexOf(chars[j]) !== -1) {
+        if (chars[j] === cp) carried = true;
+        j++;
+      }
+      if (!carried) out += cp;
+    }
+    return out;
+  }
+
+  function stripMark(text, key) {
+    var cp = String.fromCodePoint(MARKS[key]);
+    return text.split(cp).join('');
+  }
+
+  function stripAllMarks(text) {
+    return Array.from(text).filter(function (ch) {
+      return MARK_CHARS.indexOf(ch) === -1;
+    }).join('');
+  }
+
+  /* --------------------------------------------------------------- colour */
+
+  function hexToRgb(h) {
+    h = String(h).trim().replace('#', '');
+    if (h.length === 3) h = h.split('').map(function (c) { return c + c; }).join('');
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) return null;
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+
+  function checkHex(h) { return hexToRgb(h) ? '#' + String(h).replace('#', '').toLowerCase() : null; }
+
+  function rgbToHex(rgb) {
+    return '#' + rgb.map(function (v) {
+      return Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+    }).join('');
+  }
+
+  /* a ramp is 1–4 hex stops. n evenly spaced samples along it, piecewise. */
+  function rampStops(ramp, n) {
+    var cols = ramp.map(hexToRgb).filter(Boolean);
+    if (!cols.length || n < 1) return [];
+    if (cols.length === 1 || n === 1) {
+      return Array.from({ length: n }, function () { return rgbToHex(cols[0]); });
+    }
+    var segs = cols.length - 1;
+    return Array.from({ length: n }, function (_, i) {
+      var t = (i / (n - 1)) * segs;
+      var s = Math.min(Math.floor(t), segs - 1);
+      var f = t - s, a = cols[s], b = cols[s + 1];
+      return rgbToHex(a.map(function (v, k) { return v + (b[k] - v) * f; }));
+    });
+  }
+
+  /* split n items into groups sizes, remainder going to the early groups */
+  function distribute(n, groups) {
+    var base = Math.floor(n / groups), rem = n % groups, out = [];
+    for (var i = 0; i < groups; i++) out.push(base + (i < rem ? 1 : 0));
+    return out;
+  }
+
+  function escHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function span(hex, inner) {
+    return '<span style="color: ' + hex + ';">' + inner + '</span>';
+  }
+
+  /* one line of text -> stepped spans. perLetter puts one span per glyph;
+     otherwise the run is clustered across `steps` stops (5 by default).
+     spaces ride inside a cluster but never get their own per-letter span. */
+  function gradientLine(line, ramp, perLetter, steps) {
+    var chars = Array.from(line);
+    var visible = chars.filter(function (c) { return !isWs(c); }).length;
+    if (!visible) return escHtml(line);
+
+    var per = perLetter == null ? visible <= 28 : !!perLetter;
+    var out = '';
+
+    if (per) {
+      var stops = rampStops(ramp, visible), k = 0;
+      chars.forEach(function (ch) {
+        if (isWs(ch)) { out += ch; return; }
+        out += span(stops[k], escHtml(ch));
+        k++;
+      });
+      return out;
+    }
+
+    var m = Math.min(steps || 5, visible);
+    var groups = rampStops(ramp, m);
+    var sizes = distribute(visible, m);
+    var gi = 0, used = 0, open = false;
+
+    chars.forEach(function (ch) {
+      if (!isWs(ch) && used >= sizes[gi]) {
+        if (open) { out += '</span>'; open = false; }
+        gi = Math.min(gi + 1, m - 1);
+        used = 0;
+      }
+      if (!open) { out += '<span style="color: ' + groups[gi] + ';">'; open = true; }
+      out += escHtml(ch);
+      if (!isWs(ch)) used++;
+    });
+    if (open) out += '</span>';
+    return out;
+  }
+
+  /* every line resets its own gradient — never spread one across <br>s */
+  function gradientHTML(text, ramp, opts) {
+    opts = opts || {};
+    return String(text).split(/\n/).map(function (line) {
+      return gradientLine(line, ramp, opts.perLetter, opts.steps);
+    }).join('<br>');
+  }
+
+  /* ------------------------------------------------------------ dom tools */
+
+  function unwrap(el) {
+    var parent = el.parentNode;
+    if (!parent) return;
+    while (el.firstChild) parent.insertBefore(el.firstChild, el);
+    parent.removeChild(el);
+  }
+
+  function fragText(node) {
+    var out = '';
+    Array.prototype.forEach.call(node.childNodes, function (n) {
+      if (n.nodeType === 3) { out += n.nodeValue; return; }
+      if (n.nodeName === 'BR') { out += '\n'; return; }
+      var block = /^(DIV|P|SECTION|LI|BLOCKQUOTE)$/.test(n.nodeName);
+      if (block && out && out.slice(-1) !== '\n') out += '\n';
+      out += fragText(n);
+      if (block && out.slice(-1) !== '\n') out += '\n';
+    });
+    return out.replace(/\n+$/, '');
+  }
+
+  function selectContents(el) {
+    var sel = window.getSelection();
+    var r = document.createRange();
+    r.selectNodeContents(el);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+
+  function textNodesIn(root) {
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    var out = [], n;
+    while ((n = walker.nextNode())) out.push(n);
+    return out;
+  }
+
+  /* wrap the current selection in a fresh element, returning it, so the
+     selection can be re-established around the same run for stacked marks */
+  function wrapSelection(range, makeEl) {
+    var frag = range.extractContents();
+    var el = makeEl();
+    el.appendChild(frag);
+    range.insertNode(el);
+    return el;
+  }
+
+  function normalizeHTML(html) {
+    var doc = new DOMParser().parseFromString('<div id="tsroot">' + html + '</div>', 'text/html');
+    var root = doc.getElementById('tsroot');
+
+    /* block wrappers become line breaks — tumblr wants <br>, not <div> */
+    Array.prototype.forEach.call(root.querySelectorAll('div,p,section,li,blockquote'), function (b) {
+      if (b.previousSibling) b.parentNode.insertBefore(doc.createElement('br'), b);
+      while (b.firstChild) b.parentNode.insertBefore(b.firstChild, b);
+      b.remove();
+    });
+
+    textNodesIn(root).forEach(function (t) {
+      t.nodeValue = t.nodeValue.replace(/\u00a0/g, ' ');
+    });
+
+    Array.prototype.forEach.call(root.querySelectorAll('span'), function (s) {
+      var m = (s.getAttribute('style') || '').match(/color\s*:\s*(#[0-9a-fA-F]{3,8})/);
+      var isRun = s.classList.contains('ts-run');
+      var clean = m ? checkHex(m[1]) : null;
+      if (clean && !isRun) {
+        s.setAttribute('style', 'color: ' + clean + ';');
+      } else {
+        unwrap(s);
+      }
+    });
+
+    Array.prototype.forEach.call(root.querySelectorAll('b,i,strong,em,small,a,span'), function (el) {
+      if (!el.textContent.trim() && !el.querySelector('*')) el.remove();
+    });
+
+    var out = root.innerHTML
+      .replace(/(\s*<br>\s*){3,}/g, '<br><br>')
+      .replace(/^(\s*<br>\s*)+/, '')
+      .replace(/(\s*<br>\s*)+$/, '')
+      .replace(/\s*\n\s*/g, ' ');
+    return out.trim();
+  }
+
+  /* --------------------------------------------------------------- state */
+
+  var SEED = [
+    { id: 'riley', name: 'riley', slug: 'riley-dunne', ramp: ['#847977', '#6e7798'] },
+    { id: 'dez', name: 'dez', slug: 'dez-delacuruz', ramp: ['#6e6b38', '#961818'] },
+    { id: 'ensane', name: 'ensane', slug: 'ensane', ramp: ['#86768a', '#591111'] },
+    { id: 'cainiris', name: 'cain & iris', slug: 'unfaes', ramp: ['#544537', '#977f5d'] },
+    { id: 'structural', name: 'structural', slug: 'greys', ramp: ['#b8b8b8', '#939393'] }
+  ];
+
+  var KEY = 'typesetter.palettes.v1';
+  var state = { palettes: load(), active: 'riley', perLetter: null, theme: 'dark' };
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length) return parsed;
+      }
+    } catch (e) { /* private mode, corrupt json — seed wins */ }
+    return SEED.map(function (p) { return { id: p.id, name: p.name, slug: p.slug, ramp: p.ramp.slice() }; });
+  }
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state.palettes)); } catch (e) {}
+  }
+
+  function activePalette() {
+    return state.palettes.filter(function (p) { return p.id === state.active; })[0] || state.palettes[0];
+  }
+
+  function rampOf(pal) {
+    var ramp = pal.ramp.slice();
+    return state.dir < 0 ? ramp.reverse() : ramp;
+  }
+
+  /* ------------------------------------------------------------------- ui */
+
+  function init() {
+    var pad = document.getElementById('pad');
+    if (!pad) return;
+
+    var outCount = document.getElementById('out-count');
+    var htmlout = document.getElementById('htmlout');
+    var preview = document.getElementById('preview');
+    var dirBtn = document.getElementById('dir-btn');
+
+    state.dir = 1;
+
+    function openMuse() {
+      var pal = activePalette();
+      Array.prototype.forEach.call(document.querySelectorAll('.muse'), function (el) {
+        el.classList.toggle('open', pal && el.dataset.id === pal.id);
+      });
+      dirBtn.textContent = state.dir < 0 ? '⇄ flipped' : '⇄';
+      dirBtn.classList.toggle('on', state.dir < 0);
+    }
+
+    function renderPalettes() {
+      var list = document.getElementById('palette-list');
+      list.innerHTML = '';
+      state.palettes.forEach(function (pal) {
+        var wrap = document.createElement('div');
+        wrap.className = 'muse';
+        wrap.dataset.id = pal.id;
+
+        var name = document.createElement('button');
+        name.type = 'button';
+        name.className = 'muse-name';
+        name.innerHTML = '<span>' + escHtml(pal.name) + '</span><span class="slug">' + escHtml(pal.slug || '') + '</span>';
+        name.addEventListener('click', function () {
+          state.active = pal.id;
+          openMuse();
+        });
+
+        var sw = document.createElement('div');
+        sw.className = 'muse-swatches';
+        pal.ramp.forEach(function (hex) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'sw';
+          b.style.background = hex;
+          b.title = hex + ' — colour the selection';
+          b.addEventListener('click', function () {
+            state.active = pal.id;
+            openMuse();
+            colourSelection(hex);
+          });
+          sw.appendChild(b);
+        });
+
+        var g = document.createElement('button');
+        g.type = 'button';
+        g.className = 'sw-grad';
+        g.textContent = 'grad';
+        g.title = 'gradient the selection along this ramp';
+        g.addEventListener('click', function () {
+          state.active = pal.id;
+          openMuse();
+          doGradient();
+        });
+        sw.appendChild(g);
+
+        wrap.appendChild(name);
+        wrap.appendChild(sw);
+        list.appendChild(wrap);
+      });
+      openMuse();
+    }
+
+    /* --- selection plumbing --- */
+    function liveRange() {
+      var sel = window.getSelection();
+      if (!sel.rangeCount) return null;
+      var r = sel.getRangeAt(0);
+      if (r.collapsed) return null;
+      if (!pad.contains(r.commonAncestorContainer)) return null;
+      return r;
+    }
+
+    function colourSelection(hex) {
+      var r = liveRange();
+      if (!r) return flash('select some text first');
+      var clean = checkHex(hex);
+      var el = wrapSelection(r, function () {
+        var s = document.createElement('span');
+        s.setAttribute('style', 'color: ' + clean + ';');
+        return s;
+      });
+      /* newest colour wins: drop colour spans that came along for the ride */
+      Array.prototype.forEach.call(el.querySelectorAll('span'), function (s) {
+        if ((s.getAttribute('style') || '').indexOf('color') !== -1) unwrap(s);
+      });
+      Array.prototype.forEach.call(el.querySelectorAll('.ts-run'), function (s) { unwrap(s); });
+      /* if the selection WAS a whole colour run, the old span is now a shell
+         around the new one — lift the new run out so spans don't nest */
+      var p = el.parentNode;
+      while (p && p !== pad && p.nodeType === 1 && /color/.test(p.getAttribute('style') || '')) {
+        var carriesOther = Array.prototype.some.call(p.childNodes, function (n) {
+          return n !== el && (n.nodeType !== 3 || n.nodeValue.trim() !== '');
+        });
+        if (carriesOther) break;
+        unwrap(p);
+        p = el.parentNode;
+      }
+      selectContents(el);
+      sync();
+    }
+
+    function applyMarkSelection(key, remove) {
+      var r = liveRange();
+      if (!r) return flash('select some text first');
+      var el = wrapSelection(r, function () {
+        var s = document.createElement('span');
+        s.className = 'ts-run';
+        return s;
+      });
+      textNodesIn(el).forEach(function (t) {
+        t.nodeValue = remove ? stripMark(t.nodeValue, key) : applyMark(t.nodeValue, key);
+      });
+      selectContents(el);
+      sync();
+    }
+
+    function wrapInline(tag, attrs) {
+      var r = liveRange();
+      if (!r) return flash('select some text first');
+      var el = wrapSelection(r, function () {
+        return document.createElement(tag);
+      });
+      if (attrs) Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+      selectContents(el);
+      sync();
+    }
+
+    function doGradient() {
+      var pal = activePalette();
+      var r = liveRange();
+      if (!pal) return flash('no palette open');
+      if (!r) return flash('select some text first');
+      var text = fragText(r.cloneContents());
+      if (!text.replace(/\s/g, '')) return;
+      var html = gradientHTML(text, rampOf(pal), { perLetter: state.perLetter });
+      r.deleteContents();
+      var holder = document.createElement('span');
+      holder.className = 'ts-run';
+      holder.innerHTML = html;
+      r.insertNode(holder);
+      selectContents(holder);
+      sync();
+    }
+
+    /* click a mark chip to lay it; alt-click the same chip to remove it */
+    document.querySelectorAll('[data-mark]').forEach(function (btn) {
+      btn.addEventListener('mousedown', function (e) {
+        if (e.altKey) e.preventDefault();
+      });
+      btn.addEventListener('click', function (e) {
+        if (e.altKey) { applyMarkSelection(btn.dataset.mark, true); }
+      });
+    });
+
+    document.querySelectorAll('[data-fmt]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var f = btn.dataset.fmt;
+        if (f === 'small') return wrapInline('small');
+        document.execCommand(f === 'bold' ? 'bold' : 'italic');
+        sync();
+      });
+    });
+
+    document.getElementById('grad-btn').addEventListener('click', doGradient);
+
+    dirBtn.addEventListener('click', function () {
+      state.dir = state.dir < 0 ? 1 : -1;
+      openMuse();
+    });
+
+    document.getElementById('link-btn').addEventListener('click', function () {
+      var url = window.prompt('link target', 'https://');
+      if (!url || url === 'https://') return;
+      wrapInline('a', { href: url });
+    });
+
+    document.getElementById('strip-btn').addEventListener('click', function () {
+      textNodesIn(pad).forEach(function (t) { t.nodeValue = stripAllMarks(t.nodeValue); });
+      sync();
+    });
+
+    /* --- enter = <br>, so the post serialises the way tumblr wants --- */
+    pad.addEventListener('input', sync);
+    pad.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        document.execCommand('insertLineBreak');
+      }
+    });
+    pad.addEventListener('paste', function (e) {
+      e.preventDefault();
+      var text = (e.clipboardData || window.clipboardData).getData('text/plain');
+      document.execCommand('insertText', false, text);
+    });
+
+    /* --- output --- */
+    function currentHTML() { return normalizeHTML(pad.innerHTML); }
+
+    function renderPreview(html) {
+      var css = state.theme === 'dark'
+        ? 'body{margin:0;padding:24px 26px;background:#16181a;color:#d7d3cc;font:15px/1.8 Georgia,"Times New Roman",serif}a{color:#a9b978}small{font-size:.85em}'
+        : 'body{margin:0;padding:24px 26px;background:#fbfaf8;color:#1c1c1c;font:15px/1.8 Georgia,"Times New Roman",serif}a{color:#8a5a00}small{font-size:.85em}';
+      preview.srcdoc = '<!doctype html><meta charset="utf-8"><style>' + css +
+        'body{word-wrap:break-word}</style><body>' + (html || '<span style="color:#6d6a65;font-family:system-ui;font-size:12px">nothing yet</span>');
+    }
+
+    function sync() {
+      var html = currentHTML();
+      htmlout.textContent = html;
+      outCount.textContent = String(html.length);
+      renderPreview(html);
+    }
+
+    document.getElementById('copy-btn').addEventListener('click', function () {
+      copyText(currentHTML());
+      flash('html copied');
+    });
+
+    document.getElementById('save-btn').addEventListener('click', function () {
+      var blob = new Blob([currentHTML()], { type: 'text/plain' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'typesetter-post.txt';
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+    });
+
+    document.getElementById('clear-btn').addEventListener('click', function () {
+      if (!pad.textContent.trim() || window.confirm('clear the pad?')) {
+        pad.innerHTML = '';
+        sync();
+      }
+    });
+
+    document.getElementById('theme-btn').addEventListener('click', function (e) {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      e.target.textContent = state.theme === 'dark' ? 'light dash' : 'dark dash';
+      sync();
+    });
+
+    document.querySelectorAll('.tab').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        document.querySelectorAll('.tab').forEach(function (t) {
+          t.classList.toggle('on', t === tab);
+          t.setAttribute('aria-selected', t === tab ? 'true' : 'false');
+        });
+        var isHtml = tab.dataset.pane === 'html';
+        htmlout.hidden = !isHtml;
+        preview.hidden = isHtml;
+      });
+    });
+
+    /* --- palette editor --- */
+    var modal = document.getElementById('editor');
+
+    function renderEditor() {
+      var list = document.getElementById('editor-list');
+      list.innerHTML = '';
+      state.palettes.forEach(function (pal) {
+        var row = document.createElement('div');
+        row.className = 'row-edit';
+
+        var name = document.createElement('input');
+        name.value = pal.name;
+        name.setAttribute('aria-label', 'muse name');
+        name.addEventListener('input', function () { pal.name = name.value; save(); renderPalettes(); });
+
+        var ramp = document.createElement('input');
+        ramp.value = pal.ramp.join(' ');
+        ramp.setAttribute('aria-label', 'ramp hexes');
+        ramp.addEventListener('input', function () {
+          var parts = ramp.value.split(/[\s,]+/).filter(Boolean).map(function (h) {
+            return checkHex(h) || null;
+          });
+          if (parts.length && parts.every(Boolean)) { pal.ramp = parts; save(); renderStrip(); renderPalettes(); }
+        });
+
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'mini danger';
+        del.textContent = 'remove';
+        del.addEventListener('click', function () {
+          state.palettes = state.palettes.filter(function (p) { return p !== pal; });
+          save(); renderEditor(); renderPalettes(); sync();
+        });
+
+        var strip = document.createElement('div');
+        strip.className = 'swatch-mini';
+        function renderStrip() {
+          strip.innerHTML = '';
+          pal.ramp.forEach(function (hex) {
+            var i = document.createElement('i');
+            i.style.background = hex;
+            strip.appendChild(i);
+          });
+        }
+        renderStrip();
+
+        row.appendChild(name);
+        row.appendChild(ramp);
+        row.appendChild(del);
+        row.appendChild(strip);
+        list.appendChild(row);
+      });
+    }
+
+    document.getElementById('edit-palettes').addEventListener('click', function () {
+      renderEditor();
+      modal.hidden = false;
+    });
+    document.getElementById('editor-close').addEventListener('click', function () { modal.hidden = true; });
+    modal.addEventListener('click', function (e) { if (e.target === modal) modal.hidden = true; });
+
+    document.getElementById('add-muse').addEventListener('click', function () {
+      state.palettes.push({ id: 'm' + Date.now().toString(36), name: 'new muse', slug: '', ramp: ['#b8b8b8', '#3e0000'] });
+      save(); renderEditor(); renderPalettes();
+    });
+
+    document.getElementById('reset-palettes').addEventListener('click', function () {
+      if (!window.confirm('reset palettes to the seed set?')) return;
+      state.palettes = SEED.map(function (p) { return { id: p.id, name: p.name, slug: p.slug, ramp: p.ramp.slice() }; });
+      save(); renderEditor(); renderPalettes(); sync();
+    });
+
+    document.getElementById('export-palettes').addEventListener('click', function () {
+      var blob = new Blob([JSON.stringify(state.palettes, null, 2)], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'typesetter-palettes.json';
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+    });
+
+    document.getElementById('import-palettes').addEventListener('click', function () {
+      document.getElementById('import-file').click();
+    });
+    document.getElementById('import-file').addEventListener('change', function (e) {
+      var f = e.target.files && e.target.files[0];
+      if (!f) return;
+      var rd = new FileReader();
+      rd.onload = function () {
+        try {
+          var parsed = JSON.parse(rd.result);
+          if (!Array.isArray(parsed)) throw new Error('not an array');
+          parsed = parsed.filter(function (p) {
+            return p && p.name && Array.isArray(p.ramp) && p.ramp.length;
+          }).map(function (p) {
+            return { id: p.id || 'm' + Math.random().toString(36).slice(2, 8), name: p.name, slug: p.slug || '', ramp: p.ramp.map(function (h) { return checkHex(h) || '#b8b8b8'; }) };
+          });
+          if (!parsed.length) throw new Error('nothing usable');
+          state.palettes = parsed;
+          save(); renderPalettes(); sync();
+          flash('palettes imported');
+        } catch (err) { flash('bad json'); }
+      };
+      rd.readAsText(f);
+    });
+
+    /* --- bits --- */
+    var flashEl = null;
+    function flash(msg) {
+      if (!flashEl) {
+        flashEl = document.createElement('div');
+        flashEl.className = 'flash';
+        flashEl.style.cssText = 'position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#11150f;border:1px solid #303726;color:#afb86b;font-family:"IBM Plex Mono",monospace;font-size:.66rem;letter-spacing:.08em;padding:.4rem .7rem;z-index:90';
+        document.body.appendChild(flashEl);
+      }
+      flashEl.textContent = msg;
+      flashEl.style.opacity = '1';
+      clearTimeout(flash._t);
+      flash._t = setTimeout(function () { flashEl.style.opacity = '0'; }, 1400);
+    }
+
+    function copyText(t) {
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(t).catch(fallbackCopy);
+      } else {
+        fallbackCopy();
+      }
+      function fallbackCopy() {
+        var ta = document.createElement('textarea');
+        ta.value = t;
+        ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (e) {}
+        ta.remove();
+      }
+    }
+
+    htmlout.hidden = true;
+    renderPalettes();
+    openMuse();
+    sync();
+
+    /* tests reach in through here rather than through the DOM */
+    window.TS_UI = {
+      pad: pad, sync: sync, colourSelection: colourSelection,
+      applyMarkSelection: applyMarkSelection, doGradient: doGradient,
+      wrapInline: wrapInline, currentHTML: currentHTML, state: state
+    };
+  }
+
+  /* ------------------------------------------------------------------ api */
+
+  var API = {
+    MARKS: MARKS, MARK_CHARS: MARK_CHARS,
+    applyMark: applyMark, stripMark: stripMark, stripAllMarks: stripAllMarks,
+    hexToRgb: hexToRgb, checkHex: checkHex, rgbToHex: rgbToHex,
+    rampStops: rampStops, distribute: distribute,
+    gradientLine: gradientLine, gradientHTML: gradientHTML,
+    normalizeHTML: normalizeHTML, fragText: fragText, escHtml: escHtml,
+    SEED: SEED
+  };
+  if (typeof window !== 'undefined') window.TS = API;
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+  }
+})();

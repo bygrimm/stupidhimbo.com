@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>typesetter — ohisms</title>
+<meta name="description" content="colour post text from character palettes, and lay real unicode underlines — then copy tumblr-safe html.">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://stupidhimbo.com/format/">
+<link rel="stylesheet" href="typesetter.css?v=20261213a">
+<script data-goatcounter="https://stupidhimbo.goatcounter.com/count"
+        data-goatcounter-settings='{"path": "/format/"}'
+        async src="//gc.zgo.at/count.js"></script>
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+
+<main class="sheet">
+
+  <header class="masthead">
+    <h1 class="title">typesetter</h1>
+    <div class="ledger"><span id="out-count">0</span> chars out</div>
+  </header>
+
+  <div class="layout">
+
+    <aside class="rail" aria-label="character palettes">
+      <div class="rail-head">
+        <span class="label">palettes</span>
+        <button class="mini" id="edit-palettes" type="button">edit</button>
+      </div>
+      <div id="palette-list" class="palette-list"></div>
+      <div class="rail-foot">
+        <button class="mini" id="export-palettes" type="button">export json</button>
+        <button class="mini" id="import-palettes" type="button">import</button>
+        <input type="file" id="import-file" accept="application/json" hidden>
+      </div>
+    </aside>
+
+    <section class="bench">
+
+      <div class="toolbar" role="toolbar" aria-label="formatting">
+        <div class="group" aria-label="character">
+          <button class="chip" type="button" data-fmt="bold" title="bold (⌘B)"><b>B</b></button>
+          <button class="chip" type="button" data-fmt="italic" title="italic (⌘I)"><i>I</i></button>
+          <button class="chip" type="button" data-fmt="small" title="small">&lt;small&gt;</button>
+        </div>
+        <div class="group" aria-label="underlines and strikes">
+          <button class="chip mark" type="button" data-mark="lowline">underline</button>
+          <button class="chip mark" type="button" data-mark="macron">double</button>
+          <button class="chip mark" type="button" data-mark="doubleline">double line</button>
+          <button class="chip mark" type="button" data-mark="arrow">arrow</button>
+          <button class="chip mark" type="button" data-mark="seagull">seagull</button>
+          <button class="chip mark" type="button" data-mark="asterisk">asterisk</button>
+          <button class="chip mark strike" type="button" data-mark="strike">strike</button>
+          <button class="chip mark strike" type="button" data-mark="tilde">tilde strike</button>
+        </div>
+        <div class="group" aria-label="gradient and links">
+          <button class="chip" type="button" id="grad-btn" title="gradient the selection from the open palette">gradient</button>
+          <button class="chip" type="button" id="dir-btn" title="flip ramp direction">⇄</button>
+          <button class="chip" type="button" id="link-btn">link</button>
+          <button class="chip" type="button" id="strip-btn" title="remove every unicode mark in the post">strip marks</button>
+        </div>
+      </div>
+
+      <div class="pad-wrap">
+        <div id="pad" class="pad" contenteditable="true" spellcheck="false"
+             data-placeholder="write or paste the post here. select a run, then click a colour or a mark."></div>
+      </div>
+
+      <div class="out-head">
+        <div class="tabs" role="tablist">
+          <button class="tab on" type="button" data-pane="preview" role="tab" aria-selected="true">preview</button>
+          <button class="tab" type="button" data-pane="html" role="tab" aria-selected="false">html</button>
+        </div>
+        <div class="out-actions">
+          <button class="mini" id="theme-btn" type="button">light dash</button>
+          <button class="mini" id="copy-btn" type="button">copy html</button>
+          <button class="mini" id="save-btn" type="button">save .txt</button>
+          <button class="mini danger" id="clear-btn" type="button">clear</button>
+        </div>
+      </div>
+
+      <div class="panes">
+        <iframe id="preview" class="preview" title="how the post reads" sandbox=""></iframe>
+        <pre id="htmlout" class="htmlout" aria-label="generated html"></pre>
+      </div>
+
+    </section>
+  </div>
+
+  <footer class="foot">
+    <span class="label">spans for colour, characters for underlines</span>
+    <span class="dim">— grimmy ♥</span>
+  </footer>
+</main>
+
+<div id="editor" class="modal" hidden>
+  <div class="modal-card">
+    <div class="modal-head">
+      <span class="label">palettes</span>
+      <button class="mini" id="editor-close" type="button">close</button>
+    </div>
+    <p class="hint">one muse per block. ramp is light→dark by default — flip with ⇄ on the bench. hex only, no <code>#</code> needed.</p>
+    <div id="editor-list" class="editor-list"></div>
+    <div class="modal-foot">
+      <button class="mini" id="add-muse" type="button">+ muse</button>
+      <button class="mini" id="reset-palettes" type="button">reset to seed</button>
+    </div>
+  </div>
+</div>
+
+<script src="typesetter.js?v=20261213a"></script>
+</body>
+</html>
