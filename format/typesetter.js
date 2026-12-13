@@ -22,6 +22,49 @@
     return String.fromCodePoint(MARKS[k]);
   });
 
+  /* the fancy-font table: lower / upper / digits per style, taken from the
+     messletters codepoint data rather than typed by hand. non-ASCII passes
+     through, so colour spans and combining marks survive a font change. */
+  var FONTS = [
+    { key: 'serif-bold-italic', label: 'serif bold italic', lower: '𝒂𝒃𝒄𝒅𝒆𝒇𝒈𝒉𝒊𝒋𝒌𝒍𝒎𝒏𝒐𝒑𝒒𝒓𝒔𝒕𝒖𝒗𝒘𝒙𝒚𝒛', upper: '𝑨𝑩𝑪𝑫𝑬𝑭𝑮𝑯𝑰𝑱𝑲𝑳𝑴𝑵𝑶𝑷𝑸𝑹𝑺𝑻𝑼𝑽𝑾𝑿𝒀𝒁', digits: '𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖𝟗' },
+    { key: 'serif-italic', label: 'serif italic', lower: '𝑎𝑏𝑐𝑑𝑒𝑓𝑔𝘩𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧', upper: '𝐴𝐵𝐶𝐷𝐸𝐹𝐺𝐻𝐼𝐽𝐾𝐿𝑀𝑁𝑂𝑃𝑄𝑅𝑆𝑇𝑈𝑉𝑊𝑋𝑌𝑍', digits: '𝟶𝟷𝟸𝟹𝟺𝟻𝟼𝟽𝟾𝟿' },
+    { key: 'script-bold', label: 'script bold', lower: '𝓪𝓫𝓬𝓭𝓮𝓯𝓰𝓱𝓲𝓳𝓴𝓵𝓶𝓷𝓸𝓹𝓺𝓻𝓼𝓽𝓾𝓿𝔀𝔁𝔂𝔃', upper: '𝓐𝓑𝓒𝓓𝓔𝓕𝓖𝓗𝓘𝓙𝓚𝓛𝓜𝓝𝓞𝓟𝓠𝓡𝓢𝓣𝓤𝓥𝓦𝓧𝓨𝓩', digits: '𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖𝟗' },
+    { key: 'mono', label: 'mono', lower: '𝚊𝚋𝚌𝚍𝚎𝚏𝚐𝚑𝚒𝚓𝚔𝚕𝚖𝚗𝚘𝚙𝚚𝚛𝚜𝚝𝚞𝚟𝚠𝚡𝚢𝚣', upper: '𝙰𝙱𝙲𝙳𝙴𝙵𝙶𝙷𝙸𝙹𝙺𝙻𝙼𝙽𝙾𝙿𝚀𝚁𝚂𝚃𝚄𝚅𝚆𝚇𝚈𝚉', digits: '𝟶𝟷𝟸𝟹𝟺𝟻𝟼𝟽𝟾𝟿' }
+  ];
+
+  var FONT_BY_KEY = {};
+  FONTS.forEach(function (f) { FONT_BY_KEY[f.key] = f; });
+
+  /* reverse map for "plain": lower last so unicase styles come back lowercase */
+  var REVERSE = (function () {
+    var m = Object.create(null);
+    FONTS.forEach(function (f) {
+      [['digits', 48], ['upper', 65], ['lower', 97]].forEach(function (pair) {
+        Array.from(f[pair[0]]).forEach(function (ch, i) {
+          if (ch) m[ch] = String.fromCharCode(pair[1] + i);
+        });
+      });
+    });
+    return m;
+  })();
+
+  function convertFont(text, font) {
+    var lower = Array.from(font.lower), upper = Array.from(font.upper), digits = Array.from(font.digits);
+    var out = '';
+    Array.from(text).forEach(function (ch) {
+      var c = ch.codePointAt(0);
+      if (c >= 97 && c <= 122) out += lower[c - 97] || ch;
+      else if (c >= 65 && c <= 90) out += upper[c - 65] || ch;
+      else if (c >= 48 && c <= 57) out += digits[c - 48] || ch;
+      else out += ch;
+    });
+    return out;
+  }
+
+  function plainText(text) {
+    return Array.from(text).map(function (ch) { return REVERSE[ch] || ch; }).join('');
+  }
+
   function isWs(ch) { return /\s/.test(ch); }
 
   /* attach a combining mark after every non-space character. stacking a
@@ -457,6 +500,50 @@
       sync();
     }
 
+    function applyFontSelection(key) {
+      var r = liveRange();
+      if (!r) return flash('select some text first');
+      var font = key === 'plain' ? null : FONT_BY_KEY[key];
+      if (key !== 'plain' && !font) return;
+      var el = wrapSelection(r, function () {
+        var s = document.createElement('span');
+        s.className = 'ts-run';
+        return s;
+      });
+      var changed = 0;
+      textNodesIn(el).forEach(function (t) {
+        var next = font ? convertFont(t.nodeValue, font) : plainText(t.nodeValue);
+        if (next !== t.nodeValue) changed++;
+        t.nodeValue = next;
+      });
+      if (!changed) { flash(key === 'plain' ? 'no styled letters here' : 'already in that style'); return; }
+      selectContents(el);
+      sync();
+    }
+
+    (function buildFontRow() {
+      var row = document.getElementById('font-row');
+      var plain = document.createElement('button');
+      plain.type = 'button';
+      plain.className = 'chip font';
+      plain.textContent = 'plain';
+      plain.title = 'turn styled letters back into ascii';
+      plain.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      plain.addEventListener('click', function () { applyFontSelection('plain'); });
+      row.appendChild(plain);
+      FONTS.forEach(function (f) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip font';
+        b.dataset.font = f.key;
+        b.textContent = Array.from(f.lower)[0] + ' ' + f.label;
+        b.title = f.label + ' — set the selection in this style';
+        b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        b.addEventListener('click', function () { applyFontSelection(f.key); });
+        row.appendChild(b);
+      });
+    })();
+
     /* click a mark chip to lay it; alt-click the same chip to remove it.
        mousedown is swallowed so the button never steals the pad selection —
        without this, safari drops the range and every chip does nothing. */
@@ -717,7 +804,8 @@
     window.TS_UI = {
       pad: pad, sync: sync, colourSelection: colourSelection,
       applyMarkSelection: applyMarkSelection, doGradient: doGradient,
-      wrapInline: wrapInline, currentHTML: currentHTML, state: state
+      wrapInline: wrapInline, applyFontSelection: applyFontSelection,
+      currentHTML: currentHTML, state: state
     };
   }
 
@@ -729,6 +817,7 @@
     hexToRgb: hexToRgb, checkHex: checkHex, rgbToHex: rgbToHex,
     rampStops: rampStops, distribute: distribute,
     gradientLine: gradientLine, gradientHTML: gradientHTML,
+    FONTS: FONTS, convertFont: convertFont, plainText: plainText,
     normalizeHTML: normalizeHTML, fragText: fragText, escHtml: escHtml,
     SEED: SEED
   };

@@ -123,6 +123,10 @@ button:focus-visible, [contenteditable]:focus-visible, input:focus-visible {
 .chip:hover { color: var(--text); border-color: var(--rule); background: #11150f; }
 .chip.on { color: #0a0a0a; background: var(--accent); border-color: var(--accent); }
 .chip.mark { letter-spacing: .02em; }
+.chip.font { font-size: .68rem; padding-inline: .45rem; }
+.fonts { display: flex; gap: .25rem; max-width: 100%; overflow-x: auto; padding-bottom: 2px; }
+.fonts::-webkit-scrollbar { height: 4px; }
+.fonts::-webkit-scrollbar-thumb { background: var(--rule); }
 .chip.strike { color: var(--dim); }
 
 .mini {
