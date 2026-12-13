@@ -321,6 +321,7 @@
           b.className = 'sw';
           b.style.background = hex;
           b.title = hex + ' — colour the selection';
+          b.addEventListener('mousedown', function (e) { e.preventDefault(); });
           b.addEventListener('click', function () {
             state.active = pal.id;
             openMuse();
@@ -334,6 +335,7 @@
         g.className = 'sw-grad';
         g.textContent = 'grad';
         g.title = 'gradient the selection along this ramp';
+        g.addEventListener('mousedown', function (e) { e.preventDefault(); });
         g.addEventListener('click', function () {
           state.active = pal.id;
           openMuse();
@@ -430,17 +432,18 @@
       sync();
     }
 
-    /* click a mark chip to lay it; alt-click the same chip to remove it */
+    /* click a mark chip to lay it; alt-click the same chip to remove it.
+       mousedown is swallowed so the button never steals the pad selection —
+       without this, safari drops the range and every chip does nothing. */
     document.querySelectorAll('[data-mark]').forEach(function (btn) {
-      btn.addEventListener('mousedown', function (e) {
-        if (e.altKey) e.preventDefault();
-      });
+      btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
       btn.addEventListener('click', function (e) {
-        if (e.altKey) { applyMarkSelection(btn.dataset.mark, true); }
+        applyMarkSelection(btn.dataset.mark, e.altKey);
       });
     });
 
     document.querySelectorAll('[data-fmt]').forEach(function (btn) {
+      btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
       btn.addEventListener('click', function () {
         var f = btn.dataset.fmt;
         if (f === 'small') return wrapInline('small');
@@ -449,6 +452,9 @@
       });
     });
 
+    ['grad-btn', 'dir-btn', 'link-btn', 'strip-btn'].forEach(function (id) {
+      document.getElementById(id).addEventListener('mousedown', function (e) { e.preventDefault(); });
+    });
     document.getElementById('grad-btn').addEventListener('click', doGradient);
 
     dirBtn.addEventListener('click', function () {
