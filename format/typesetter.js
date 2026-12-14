@@ -253,6 +253,31 @@
     return out.replace(/\n+$/, '');
   }
 
+  /* a range can begin and end in the middle of a text node, but every
+     formatting pass below walks whole nodes. split the text at the boundaries
+     first: the selection then covers complete nodes and nothing outside it is
+     touched. */
+  function isolateTextEdges(r) {
+    if (!r || r.collapsed) return r;
+    var sc = r.startContainer, ec = r.endContainer;
+    if (sc === ec && sc.nodeType === 3) {
+      var mid = sc.splitText(r.startOffset);
+      mid.splitText(r.endOffset - r.startOffset);
+      r.setStart(mid, 0);
+      r.setEnd(mid, mid.nodeValue.length);
+      return r;
+    }
+    if (sc.nodeType === 3 && r.startOffset > 0) {
+      r.setStart(sc.splitText(r.startOffset), 0);
+    }
+    ec = r.endContainer;
+    if (ec.nodeType === 3 && r.endOffset < ec.nodeValue.length) {
+      ec.splitText(r.endOffset);
+      r.setEnd(ec, ec.nodeValue.length);
+    }
+    return r;
+  }
+
   function selectContents(el) {
     var sel = window.getSelection();
     var r = document.createRange();
@@ -740,6 +765,13 @@
       return r;
     }
 
+    /* every pass that edits whole text nodes goes through this, so a partial
+       highlight stays partial */
+    function selectionRange() {
+      var r = liveRange();
+      return r ? isolateTextEdges(r) : null;
+    }
+
     function colourSelection(hex) {
       var r = liveRange();
       if (!r) return flash('select some text first');
@@ -890,33 +922,54 @@
 
     function doGradient() {
       var pal = activePalette();
-      var r = liveRange();
+      var r = selectionRange();
       if (!pal) return flash('no palette open');
       if (!r) return flash('select some text first');
 
-      /* recolour in place. flattening the selection to text threw away bold,
-         links and <small> along with the runs it was replacing. */
-      var nodes = textNodesInRange(r);
-      var shells = [];
-      nodes.forEach(function (t) {
-        var up = t.parentNode;
-        while (up && up !== pad && up.nodeType === 1) {
-          if (up.style && up.style.color && shells.indexOf(up) === -1) shells.push(up);
-          up = up.parentNode;
-        }
+      /* contain the work: wrap first, then split any colour run around the
+         holder. unwrapping the shells wholesale repainted the whole run when
+         only part of it was selected. */
+      var holder = wrapSelection(r, function () {
+        var s = document.createElement('span');
+        s.className = 'ts-run';
+        return s;
       });
-      shells.reverse().forEach(function (s) { if (s.parentNode) unwrap(s); });
 
-      nodes = textNodesInRange(r);
-      if (!nodes.length) return flash('select some text first');
+      var shells = [], up = holder.parentNode;
+      while (up && up !== pad) {
+        if (up.nodeType === 1 && up.style && up.style.color) shells.push(up);
+        up = up.parentNode;
+      }
+      shells.reverse().forEach(function (A) {
+        var head = document.createRange();
+        head.setStart(A, 0);
+        head.setEndBefore(holder);
+        var headFrag = head.extractContents();
+        if (headFrag.textContent || headFrag.querySelector('*')) {
+          var hc = A.cloneNode(false);
+          hc.appendChild(headFrag);
+          A.parentNode.insertBefore(hc, A);
+        }
+        var tail = document.createRange();
+        tail.setStartAfter(holder);
+        tail.setEnd(A, A.childNodes.length);
+        var tailFrag = tail.extractContents();
+        if (tailFrag.textContent || tailFrag.querySelector('*')) {
+          var tc = A.cloneNode(false);
+          tc.appendChild(tailFrag);
+          A.parentNode.insertBefore(tc, A.nextSibling);
+        }
+        unwrap(A);
+      });
 
+      var nodes = textNodesIn(holder);
       var clusters = [];
       nodes.forEach(function (t) {
         segment(t.nodeValue).forEach(function (g) { clusters.push({ node: t, text: g }); });
       });
 
       var visible = clusters.filter(function (c) { return !/^\s+$/.test(c.text); }).length;
-      if (!visible) return flash('select some text first');
+      if (!visible) { unwrap(holder); return flash('select some text first'); }
 
       var ramp = rampOf(pal);
       var per = state.perLetter == null ? visible <= 28 : !!state.perLetter;
@@ -971,6 +1024,8 @@
         bucket.node.parentNode.replaceChild(frag, bucket.node);
       });
 
+      unwrap(holder);
+
       if (painted.length) {
         var again = document.createRange();
         again.setStartBefore(painted[0]);
@@ -983,7 +1038,7 @@
     }
 
     function respaceSelection(n) {
-      var r = liveRange();
+      var r = selectionRange();
       var nodes = r ? textNodesInRange(r) : textNodesIn(pad);
       if (!nodes.length) return flash('nothing to respace');
       var start = nodes[0], last = nodes[nodes.length - 1];
@@ -1102,7 +1157,7 @@
     }
 
     function applyFontSelection(key) {
-      var r = liveRange();
+      var r = selectionRange();
       if (!r) return flash('select some text first');
       var font = key === 'plain' ? null : FONT_BY_KEY[key];
       if (key !== 'plain' && !font) return;
