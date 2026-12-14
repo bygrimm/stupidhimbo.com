@@ -269,39 +269,56 @@
   /* dropped whole, contents and all — unwrapping a script would print its code */
   var DROPPED_TAGS = { SCRIPT: 1, STYLE: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, META: 1, LINK: 1, TEMPLATE: 1 };
 
+  function scrubAttrs(src, dest) {
+    Array.prototype.slice.call(src.attributes).forEach(function (a) {
+      var name = a.name.toLowerCase();
+      if (src.nodeName === 'SPAN' && name === 'style') {
+        var m = (a.value || '').match(/color\s*:\s*(#[0-9a-fA-F]{3,8})/);
+        if (m && checkHex(m[1])) dest.setAttribute('style', 'color: ' + checkHex(m[1]) + ';');
+        return;
+      }
+      if (src.nodeName === 'A' && name === 'href') {
+        if (!/^\s*javascript:/i.test(a.value || '')) dest.setAttribute('href', a.value);
+        return;
+      }
+      if (name === 'class') dest.setAttribute('class', a.value);
+    });
+  }
+
+  /* rebuild rather than scrub in place: unwrapping a node mid-iteration used to
+     promote its children past the clean pass, so one wrapper tag smuggled any
+     handler or dropped tag straight through */
+  function sanitizeChildren(src, dest) {
+    for (var n = src.firstChild; n; n = n.nextSibling) {
+      if (n.nodeType === 3) {
+        dest.appendChild(document.createTextNode(n.nodeValue));
+        continue;
+      }
+      if (n.nodeType !== 1) continue;
+      if (DROPPED_TAGS[n.nodeName]) continue;
+
+      var kids = document.createDocumentFragment();
+      sanitizeChildren(n, kids);
+
+      if (!ALLOWED_TAGS[n.nodeName]) {
+        dest.appendChild(kids);
+        continue;
+      }
+
+      var el = document.createElement(n.nodeName.toLowerCase());
+      scrubAttrs(n, el);
+      el.appendChild(kids);
+      dest.appendChild(el);
+    }
+  }
+
   function sanitizeHTML(html) {
-    var doc = new DOMParser().parseFromString('<div id="tssafe">' + html + '</div>', 'text/html');
-    var root = doc.getElementById('tssafe');
-
-    (function clean(node) {
-      Array.prototype.slice.call(node.childNodes).forEach(function (n) {
-        if (n.nodeType === 8) { n.remove(); return; }
-        if (n.nodeType !== 1) return;
-        if (DROPPED_TAGS[n.nodeName]) { n.remove(); return; }
-        if (!ALLOWED_TAGS[n.nodeName]) {
-          unwrap(n);
-          return;
-        }
-        Array.prototype.slice.call(n.attributes).forEach(function (a) {
-          var name = a.name.toLowerCase();
-          if (n.nodeName === 'SPAN' && name === 'style') {
-            var m = (a.value || '').match(/color\s*:\s*(#[0-9a-fA-F]{3,8})/);
-            if (m && checkHex(m[1])) n.setAttribute('style', 'color: ' + checkHex(m[1]) + ';');
-            else n.removeAttribute('style');
-            return;
-          }
-          if (n.nodeName === 'A' && name === 'href') {
-            if (/^\s*javascript:/i.test(a.value || '')) n.removeAttribute('href');
-            return;
-          }
-          if (name === 'class') return;
-          n.removeAttribute(a.name);
-        });
-        clean(n);
-      });
-    })(root);
-
-    return root.innerHTML;
+    var doc = new DOMParser().parseFromString(String(html == null ? '' : html), 'text/html');
+    var frag = document.createDocumentFragment();
+    sanitizeChildren(doc.body, frag);
+    var box = document.createElement('div');
+    box.appendChild(frag);
+    return box.innerHTML;
   }
 
   function fragHTML(frag) {
