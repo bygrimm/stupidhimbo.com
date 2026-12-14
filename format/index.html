@@ -7,7 +7,7 @@
 <meta name="description" content="colour post text from character palettes, and lay real unicode underlines — then copy tumblr-safe html.">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://stupidhimbo.com/format/">
-<link rel="stylesheet" href="typesetter.css?v=20261213r">
+<link rel="stylesheet" href="typesetter.css?v=20261213s">
 <script data-goatcounter="https://stupidhimbo.goatcounter.com/count"
         data-goatcounter-settings='{"path": "/format/"}'
         async src="//gc.zgo.at/count.js"></script>
@@ -50,8 +50,8 @@
         </div>
         <div class="group" aria-label="underlines and strikes">
           <button class="chip mark" type="button" data-mark="lowline" title="underline the selection (⌘U) — alt-click to remove">underline</button>
-          <button class="chip mark strike" type="button" data-mark="strike" title="strike the selection — alt-click to remove">strike</button>
-          <button class="chip mark strike" type="button" data-mark="tilde" title="tilde-strike the selection — alt-click to remove">tilde strike</button>
+          <button class="chip" type="button" data-fmt="strike" title="strikethrough with tumblr's own &lt;strike&gt; tag — click again to remove">strike</button>
+          <button class="chip mark strike" type="button" data-mark="tilde" title="wavy strike below the letters (a unicode mark, not a strikethrough) — alt-click to remove">tilde strike</button>
         </div>
         <div class="group" aria-label="fonts">
           <div class="fonts" id="font-row" role="group" aria-label="font styles"></div>
@@ -129,6 +129,6 @@
   </div>
 </div>
 
-<script src="typesetter.js?v=20261213r"></script>
+<script src="typesetter.js?v=20261213s"></script>
 </body>
 </html>

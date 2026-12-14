@@ -281,7 +281,9 @@
   /* the html box is editable, so treat whatever lands there as input: keep
      the tags tumblr actually honours, strip handlers and javascript: urls,
      normalise span colour, unwrap anything else but keep its text */
-  var ALLOWED_TAGS = { B: 1, STRONG: 1, I: 1, EM: 1, SMALL: 1, A: 1, BR: 1, SPAN: 1, U: 1 };
+  /* strike is tumblr's own strikethrough tag; s is what its editor sometimes
+     hands back when a post is pasted in again. both have to survive export. */
+  var ALLOWED_TAGS = { B: 1, STRONG: 1, I: 1, EM: 1, SMALL: 1, A: 1, BR: 1, SPAN: 1, U: 1, STRIKE: 1, S: 1 };
   /* dropped whole, contents and all — unwrapping a script would print its code */
   var DROPPED_TAGS = { SCRIPT: 1, STYLE: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, META: 1, LINK: 1, TEMPLATE: 1 };
 
@@ -795,7 +797,10 @@
 
     /* <small> nests, so wrapping on every press shrank the run by .85 each
        time and nothing could undo it. one press small, next press back. */
-    function toggleSmall() {
+    /* both <small> and <strike> nest: wrapping on every press compounds, so the
+       chip has to know whether the selection is already inside one */
+    function toggleElement(tag, onMsg, offMsg) {
+      var lower = tag.toLowerCase();
       var r = liveRange();
       if (!r) {
         /* bare caret: act on the word it sits in, the way ⌘U does */
@@ -811,21 +816,22 @@
         if (!r) return flash('select some text first');
       }
 
-      var inSmall = false, node = r.commonAncestorContainer;
+      var inside = false, node = r.commonAncestorContainer;
       while (node && node !== pad) {
-        if (node.nodeType === 1 && node.nodeName === 'SMALL') { inSmall = true; break; }
+        if (node.nodeType === 1 && node.nodeName === tag) { inside = true; break; }
         node = node.parentNode;
       }
 
-      if (!inSmall) {
-        var el = wrapSelection(r, function () { return document.createElement('small'); });
+      if (!inside) {
+        var el = wrapSelection(r, function () { return document.createElement(lower); });
         selectContents(el);
         sync();
+        flash(onMsg);
         return;
       }
 
-      /* split the small shells around the selection and drop the middle, so a
-         partial selection only frees the words that were selected */
+      /* split the shells around the selection and drop the middle, so a partial
+         selection only frees the words that were selected */
       var holder = wrapSelection(r, function () {
         var s = document.createElement('span');
         s.className = 'ts-run';
@@ -834,7 +840,7 @@
 
       var node2 = holder.parentNode, shells = [];
       while (node2 && node2 !== pad) {
-        if (node2.nodeType === 1 && node2.nodeName === 'SMALL') shells.push(node2);
+        if (node2.nodeType === 1 && node2.nodeName === tag) shells.push(node2);
         node2 = node2.parentNode;
       }
       shells.reverse().forEach(function (A) {
@@ -859,9 +865,9 @@
         unwrap(A);
       });
 
-      /* extraction can leave an empty shell behind; it would still shrink the
+      /* extraction can leave an empty shell behind; it would still restyle the
          next character typed beside it */
-      Array.prototype.forEach.call(pad.querySelectorAll('small'), function (s) {
+      Array.prototype.forEach.call(pad.querySelectorAll(lower), function (s) {
         if (!s.textContent && !s.querySelector('*')) s.remove();
       });
 
@@ -876,8 +882,11 @@
         sel2.addRange(back);
       }
       sync();
-      flash('back to full size');
+      flash(offMsg);
     }
+
+    function toggleSmall() { toggleElement('SMALL', 'small text', 'back to full size'); }
+    function toggleStrike() { toggleElement('STRIKE', 'struck through', 'strike removed'); }
 
     function doGradient() {
       var pal = activePalette();
@@ -1181,6 +1190,7 @@
       btn.addEventListener('click', function () {
         var f = btn.dataset.fmt;
         if (f === 'small') return toggleSmall();
+        if (f === 'strike') return toggleStrike();
         document.execCommand(f === 'bold' ? 'bold' : 'italic');
         sync();
       });
@@ -1253,7 +1263,7 @@
         node = node.parentNode;
       }
       chain.forEach(function (anc) {
-        if (!/^(SPAN|B|I|STRONG|EM|SMALL|A|U)$/.test(anc.nodeName)) return;
+        if (!/^(SPAN|B|I|STRONG|EM|SMALL|A|U|STRIKE|S)$/.test(anc.nodeName)) return;
         var shell = anc.cloneNode(false);
         shell.appendChild(frag);
         frag = document.createDocumentFragment();
