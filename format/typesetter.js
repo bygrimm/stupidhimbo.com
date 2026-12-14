@@ -262,6 +262,12 @@
     return el;
   }
 
+  function fragHTML(frag) {
+    var box = document.createElement('div');
+    box.appendChild(frag.cloneNode(true));
+    return box.innerHTML;
+  }
+
   function normalizeHTML(html) {
     var doc = new DOMParser().parseFromString('<div id="tsroot">' + html + '</div>', 'text/html');
     var root = doc.getElementById('tsroot');
@@ -782,6 +788,37 @@
       }
     });
 
+    /* copying straight out of a pre-wrap contenteditable hands the clipboard
+       the on-screen line wrapping as literal newlines, which splits words when
+       pasted. take the copy over: real text (no soft wraps) plus normalised
+       html, so colour, marks and the extra spaces all survive. */
+    function copyPayload() {
+      var sel = window.getSelection();
+      var r = sel.rangeCount ? sel.getRangeAt(0) : null;
+      var frag;
+      if (r && !r.collapsed && pad.contains(r.commonAncestorContainer)) {
+        frag = r.cloneContents();
+      } else {
+        frag = document.createDocumentFragment();
+        Array.prototype.forEach.call(pad.childNodes, function (n) {
+          frag.appendChild(n.cloneNode(true));
+        });
+      }
+      return { plain: fragText(frag), html: normalizeHTML(fragHTML(frag)) };
+    }
+
+    pad.addEventListener('copy', function (e) {
+      var sel = window.getSelection();
+      var r = sel.rangeCount ? sel.getRangeAt(0) : null;
+      if (!r || r.collapsed || !pad.contains(r.commonAncestorContainer)) return;
+      if (!e.clipboardData) return;
+      var payload = copyPayload();
+      if (!payload.plain.replace(/\s/g, '')) return;
+      e.preventDefault();
+      e.clipboardData.setData('text/plain', payload.plain);
+      e.clipboardData.setData('text/html', payload.html);
+    });
+
     pad.addEventListener('paste', function (e) {
       e.preventDefault();
       var text = (e.clipboardData || window.clipboardData).getData('text/plain');
@@ -997,6 +1034,7 @@
       wrapInline: wrapInline, applyFontSelection: applyFontSelection,
       respaceSelection: respaceSelection, insertChar: insertChar,
       clearColourSelection: clearColourSelection, toggleMarkSelection: toggleMarkSelection,
+      copyPayload: copyPayload,
       currentHTML: currentHTML, state: state
     };
   }
@@ -1010,7 +1048,7 @@
     rampStops: rampStops, distribute: distribute,
     gradientLine: gradientLine, gradientHTML: gradientHTML,
     FONTS: FONTS, convertFont: convertFont, plainText: plainText, respaceText: respaceText,
-    carriesMark: carriesMark, isColourEl: isColourEl,
+    carriesMark: carriesMark, isColourEl: isColourEl, fragHTML: fragHTML,
     normalizeHTML: normalizeHTML, fragText: fragText, escHtml: escHtml,
     SEED: SEED
   };
