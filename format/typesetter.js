@@ -95,9 +95,14 @@
     return text.split(cp).join('');
   }
 
+  /* codepoints the bench stopped offering but old posts still carry: a strip
+     pass that only knows the current row leaves them behind forever */
+  var RETIRED_MARKS = [0x0336, 0x0305, 0x0331, 0x0330];
+
   function stripAllMarks(text) {
     return Array.from(text).filter(function (ch) {
-      return MARK_CHARS.indexOf(ch) === -1;
+      if (MARK_CHARS.indexOf(ch) !== -1) return false;
+      return RETIRED_MARKS.indexOf(ch.codePointAt(0)) === -1;
     }).join('');
   }
 
@@ -110,7 +115,12 @@
     return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
   }
 
-  function checkHex(h) { return hexToRgb(h) ? '#' + String(h).replace('#', '').toLowerCase() : null; }
+  /* always six digits: '#f00' and '#ff0000' are the same colour and comparing
+     the strings (span merging, recolour) has to agree with the eye */
+  function checkHex(h) {
+    var rgb = hexToRgb(h);
+    return rgb ? rgbToHex(rgb) : null;
+  }
 
   function rgbToHex(rgb) {
     return '#' + rgb.map(function (v) {
@@ -488,9 +498,29 @@
 
     applySpaceRuns(clean);
 
-    /* a span with no text colour is wrapping noise on the way out */
+    /* a span with no text colour is wrapping noise on the way out; one that
+       only wraps a break is an empty run that tumblr may keep */
     Array.prototype.forEach.call(clean.querySelectorAll('span'), function (s) {
-      if ((s.getAttribute('style') || '').indexOf('color') === -1) unwrap(s);
+      if ((s.getAttribute('style') || '').indexOf('color') === -1) { unwrap(s); return; }
+      if (!s.textContent.trim()) {
+        /* keep whatever is inside (a break, an image), lose the empty shell */
+        while (s.firstChild) s.parentNode.insertBefore(s.firstChild, s);
+        s.remove();
+      }
+    });
+
+    /* per-letter gradients emit one span per glyph; adjacent spans with the
+       same colour are one run, and shipping them split bloats the post */
+    Array.prototype.forEach.call(clean.querySelectorAll('span'), function (s) {
+      if (!s.parentNode) return;
+      var next = s.nextSibling;
+      while (next && next.nodeType === 1 && next.nodeName === 'SPAN' &&
+             next.getAttribute('style') === s.getAttribute('style')) {
+        while (next.firstChild) s.appendChild(next.firstChild);
+        var after = next.nextSibling;
+        next.remove();
+        next = after;
+      }
     });
 
     Array.prototype.forEach.call(clean.querySelectorAll('b,i,strong,em,small,a,span'), function (el) {
@@ -602,7 +632,10 @@
     try {
       localStorage.setItem(KEY, JSON.stringify(state.palettes));
       localStorage.setItem(VER_KEY, String(SEED_VERSION));
-    } catch (e) {}
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
   function activePalette() {
@@ -648,6 +681,7 @@
         name.type = 'button';
         name.className = 'muse-name';
         name.innerHTML = '<span>' + escHtml(pal.name) + '</span><span class="slug">' + escHtml(pal.slug || '') + '</span>';
+        name.addEventListener('mousedown', function (e) { e.preventDefault(); });
         name.addEventListener('click', function () {
           state.active = pal.id;
           openMuse();
@@ -659,6 +693,9 @@
           var b = document.createElement('button');
           b.type = 'button';
           b.className = 'sw';
+          var role = (pal.roles && pal.roles[pal.ramp.indexOf(hex)]) || '';
+          b.setAttribute('aria-label', pal.name + ' ' + (role ? role + ' ' : '') + hex);
+          b.title = pal.name + (role ? ' · ' + role : '') + ' · ' + hex;
           b.style.background = hex;
           var role = roleOf(pal, pal.ramp.indexOf(hex));
           b.title = (role ? role + ' · ' : '') + hex + ' — colour the selection';
@@ -874,6 +911,13 @@
       document.execCommand('insertText', false, ch);
       sync();
     }
+
+    /* a chip that takes focus strands a keyboard user on the button with the
+       caret sitting in the pad; hand focus back after every toolbar action */
+    document.querySelector('.toolbar').addEventListener('click', function (e) {
+      if (!e.target.closest('button')) return;
+      try { pad.focus({ preventScroll: true }); } catch (err) { pad.focus(); }
+    });
 
     document.querySelectorAll('[data-space]').forEach(function (btn) {
       btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
@@ -1168,7 +1212,10 @@
     /* --- output --- */
     function currentHTML() { return normalizeHTML(pad.innerHTML); }
 
+    var lastPreviewHtml = null;
     function renderPreview(html) {
+      if (html === lastPreviewHtml) return;
+      lastPreviewHtml = html;
       var face = '15px/1.55 "Helvetica Neue",HelveticaNeue,Helvetica,Arial,sans-serif';
       var css = state.theme === 'dark'
         ? 'body{margin:0;padding:24px 26px;background:#16181a;color:#d7d3cc;font:' + face + '}a{color:#a9b978}small{font-size:.85em}'
@@ -1181,7 +1228,13 @@
       var html = currentHTML();
       /* never overwrite the box while rowan is typing in it */
       if (document.activeElement !== htmlout) htmlout.value = html;
-      outCount.textContent = String(html.length);
+      outCount.textContent = String(Array.from(html).length);
+      var uBtn = document.getElementById('undo-btn');
+      var rBtn = document.getElementById('redo-btn');
+      if (uBtn && rBtn) {
+        uBtn.disabled = hIndex <= 0;
+        rBtn.disabled = hIndex >= historyStack.length - 1;
+      }
       renderPreview(html);
     }
 
@@ -1304,8 +1357,9 @@
     });
 
     document.getElementById('copy-btn').addEventListener('click', function () {
-      copyText(currentHTML());
-      flash('html copied');
+      copyText(currentHTML(), function (ok) {
+        flash(ok ? 'html copied' : 'the browser blocked the clipboard — use save .txt');
+      });
     });
 
     document.getElementById('save-btn').addEventListener('click', function () {
@@ -1329,6 +1383,25 @@
       e.target.textContent = state.theme === 'dark' ? 'light dash' : 'dark dash';
       sync();
     });
+
+    (function wirePerLetter() {
+      var btn = document.getElementById('perletter-btn');
+      function paint() {
+        var on = state.perLetter === true;
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        btn.classList.toggle('on', on);
+        btn.title = on
+          ? 'gradient: one span per letter (click for clustered steps)'
+          : 'gradient: clustered steps (click for per-letter)';
+      }
+      btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      btn.addEventListener('click', function () {
+        state.perLetter = state.perLetter === true ? false : true;
+        paint();
+        flash(state.perLetter ? 'gradient: one span per letter' : 'gradient: clustered steps');
+      });
+      paint();
+    })();
 
     document.querySelectorAll('.tab').forEach(function (tab) {
       tab.addEventListener('click', function () {
@@ -1355,7 +1428,7 @@
         var name = document.createElement('input');
         name.value = pal.name;
         name.setAttribute('aria-label', 'muse name');
-        name.addEventListener('input', function () { pal.name = name.value; save(); renderPalettes(); });
+        name.addEventListener('input', function () { pal.name = name.value; saveOrWarn(); renderPalettes(); });
 
         var ramp = document.createElement('input');
         ramp.value = pal.ramp.join(' ');
@@ -1365,7 +1438,16 @@
           var parts = ramp.value.split(/[\s,]+/).filter(Boolean).map(function (h) {
             return checkHex(h) || null;
           });
-          if (parts.length && parts.every(Boolean)) { pal.ramp = parts; save(); renderStrip(); renderPalettes(); }
+          if (parts.length && parts.every(Boolean)) {
+            ramp.classList.remove('bad');
+            ramp.removeAttribute('aria-invalid');
+            pal.ramp = parts;
+            saveOrWarn(); renderStrip(); renderPalettes();
+          } else {
+            /* it used to look saved and then revert on reopen */
+            ramp.classList.add('bad');
+            ramp.setAttribute('aria-invalid', 'true');
+          }
         });
 
         var del = document.createElement('button');
@@ -1374,7 +1456,7 @@
         del.textContent = 'remove';
         del.addEventListener('click', function () {
           state.palettes = state.palettes.filter(function (p) { return p !== pal; });
-          save(); renderEditor(); renderPalettes(); sync();
+          saveOrWarn(); renderEditor(); renderPalettes(); sync();
         });
 
         var strip = document.createElement('div');
@@ -1397,22 +1479,35 @@
       });
     }
 
-    document.getElementById('edit-palettes').addEventListener('click', function () {
+    var modalOpener = null;
+    function openEditor() {
+      modalOpener = document.activeElement;
       renderEditor();
       modal.hidden = false;
+      var first = modal.querySelector('input, button');
+      if (first) first.focus();
+    }
+    function closeEditor() {
+      modal.hidden = true;
+      if (modalOpener && modalOpener.focus) modalOpener.focus();
+      modalOpener = null;
+    }
+    document.getElementById('edit-palettes').addEventListener('click', openEditor);
+    document.getElementById('editor-close').addEventListener('click', closeEditor);
+    modal.addEventListener('click', function (e) { if (e.target === modal) closeEditor(); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !modal.hidden) { e.preventDefault(); closeEditor(); }
     });
-    document.getElementById('editor-close').addEventListener('click', function () { modal.hidden = true; });
-    modal.addEventListener('click', function (e) { if (e.target === modal) modal.hidden = true; });
 
     document.getElementById('add-muse').addEventListener('click', function () {
       state.palettes.push({ id: 'm' + Date.now().toString(36), name: 'new muse', slug: '', ramp: ['#b8b8b8', '#3e0000'] });
-      save(); renderEditor(); renderPalettes();
+      saveOrWarn(); renderEditor(); renderPalettes();
     });
 
     document.getElementById('reset-palettes').addEventListener('click', function () {
       if (!window.confirm('reset palettes to the seed set?')) return;
       state.palettes = cloneSeed();
-      save(); renderEditor(); renderPalettes(); sync();
+      saveOrWarn(); renderEditor(); renderPalettes(); sync();
     });
 
     document.getElementById('export-palettes').addEventListener('click', function () {
@@ -1429,6 +1524,9 @@
     });
     document.getElementById('import-file').addEventListener('change', function (e) {
       var f = e.target.files && e.target.files[0];
+      var input = e.target;
+      /* the value sticks otherwise, so re-importing the same file fires nothing */
+      setTimeout(function () { input.value = ''; }, 0);
       if (!f) return;
       var rd = new FileReader();
       rd.onload = function () {
@@ -1441,8 +1539,12 @@
             return { id: p.id || 'm' + Math.random().toString(36).slice(2, 8), name: p.name, slug: p.slug || '', ramp: p.ramp.map(function (h) { return checkHex(h) || '#b8b8b8'; }) };
           });
           if (!parsed.length) throw new Error('nothing usable');
+          if (!window.confirm('replace all ' + state.palettes.length + ' palettes with these ' + parsed.length + '?')) {
+            flash('import cancelled');
+            return;
+          }
           state.palettes = parsed;
-          save(); renderPalettes(); sync();
+          saveOrWarn(); renderPalettes(); sync();
           flash('palettes imported');
         } catch (err) { flash('bad json'); }
       };
@@ -1455,6 +1557,8 @@
       if (!flashEl) {
         flashEl = document.createElement('div');
         flashEl.className = 'flash';
+        flashEl.setAttribute('role', 'status');
+        flashEl.setAttribute('aria-live', 'polite');
         flashEl.style.cssText = 'position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#11150f;border:1px solid #303726;color:#afb86b;font-family:"IBM Plex Mono",monospace;font-size:.66rem;letter-spacing:.08em;padding:.4rem .7rem;z-index:90';
         document.body.appendChild(flashEl);
       }
@@ -1464,21 +1568,32 @@
       flash._t = setTimeout(function () { flashEl.style.opacity = '0'; }, 1400);
     }
 
-    function copyText(t) {
-      if (navigator.clipboard && window.isSecureContext) {
-        navigator.clipboard.writeText(t).catch(fallbackCopy);
-      } else {
-        fallbackCopy();
-      }
+    function copyText(t, done) {
+      function settle(ok) { if (done) done(ok); }
       function fallbackCopy() {
         var ta = document.createElement('textarea');
         ta.value = t;
         ta.style.cssText = 'position:fixed;left:-9999px;top:0';
         document.body.appendChild(ta);
         ta.select();
-        try { document.execCommand('copy'); } catch (e) {}
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
         ta.remove();
+        settle(ok);
       }
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(t).then(function () { settle(true); }, fallbackCopy);
+      } else {
+        fallbackCopy();
+      }
+    }
+
+    /* one place that knows saving can fail: a full quota used to lose edits in
+       silence, which is the worst way to lose a palette you just wrote */
+    function saveOrWarn() {
+      if (save()) return true;
+      flash('this browser refused to save the palettes');
+      return false;
     }
 
     htmlout.hidden = true;

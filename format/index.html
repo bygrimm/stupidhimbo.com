@@ -7,7 +7,7 @@
 <meta name="description" content="colour post text from character palettes, and lay real unicode underlines — then copy tumblr-safe html.">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://stupidhimbo.com/format/">
-<link rel="stylesheet" href="typesetter.css?v=20261213p">
+<link rel="stylesheet" href="typesetter.css?v=20261213q">
 <script data-goatcounter="https://stupidhimbo.goatcounter.com/count"
         data-goatcounter-settings='{"path": "/format/"}'
         async src="//gc.zgo.at/count.js"></script>
@@ -49,9 +49,9 @@
           <button class="chip" type="button" id="uncolour-btn" title="strip colour from the selection">clear colour</button>
         </div>
         <div class="group" aria-label="underlines and strikes">
-          <button class="chip mark" type="button" data-mark="lowline">underline</button>
-          <button class="chip mark strike" type="button" data-mark="strike">strike</button>
-          <button class="chip mark strike" type="button" data-mark="tilde">tilde strike</button>
+          <button class="chip mark" type="button" data-mark="lowline" title="underline the selection (⌘U) — alt-click to remove">underline</button>
+          <button class="chip mark strike" type="button" data-mark="strike" title="strike the selection — alt-click to remove">strike</button>
+          <button class="chip mark strike" type="button" data-mark="tilde" title="tilde-strike the selection — alt-click to remove">tilde strike</button>
         </div>
         <div class="group" aria-label="fonts">
           <div class="fonts" id="font-row" role="group" aria-label="font styles"></div>
@@ -70,20 +70,25 @@
         <div class="group" aria-label="gradient and links">
           <button class="chip" type="button" id="grad-btn" title="gradient the selection from the open palette">gradient</button>
           <button class="chip" type="button" id="dir-btn" title="flip ramp direction">⇄</button>
-          <button class="chip" type="button" id="link-btn">link</button>
+          <button class="chip" type="button" id="perletter-btn" aria-pressed="false"
+                  title="gradient: one span per letter (off = clustered steps)">Aa</button>
+          <button class="chip" type="button" id="link-btn" title="wrap the selection in a link">link</button>
           <button class="chip" type="button" id="strip-btn" title="remove every unicode mark in the post">strip marks</button>
         </div>
       </div>
 
       <div class="pad-wrap">
         <div id="pad" class="pad" contenteditable="true" spellcheck="false"
+             role="textbox" aria-multiline="true" aria-label="post text"
              data-placeholder="write or paste the post here. select a run, then click a colour or a mark."></div>
       </div>
 
       <div class="out-head">
         <div class="tabs" role="tablist">
-          <button class="tab on" type="button" data-pane="preview" role="tab" aria-selected="true">preview</button>
-          <button class="tab" type="button" data-pane="html" role="tab" aria-selected="false">html</button>
+          <button class="tab on" type="button" data-pane="preview" role="tab" id="tab-preview"
+                  aria-controls="preview" aria-selected="true">preview</button>
+          <button class="tab" type="button" data-pane="html" role="tab" id="tab-html"
+                  aria-controls="htmlout" aria-selected="false">html</button>
         </div>
         <div class="out-actions">
           <button class="mini" id="theme-btn" type="button">light dash</button>
@@ -94,8 +99,10 @@
       </div>
 
       <div class="panes">
-        <iframe id="preview" class="preview" title="how the post reads" sandbox=""></iframe>
-        <textarea id="htmlout" class="htmlout" aria-label="generated html — editable" spellcheck="false" wrap="soft"></textarea>
+        <iframe id="preview" class="preview" title="how the post reads" sandbox="" role="tabpanel"
+                aria-labelledby="tab-preview"></iframe>
+        <textarea id="htmlout" class="htmlout" aria-label="generated html — editable" spellcheck="false" wrap="soft"
+                  role="tabpanel" aria-labelledby="tab-html"></textarea>
       </div>
 
     </section>
@@ -107,10 +114,10 @@
   </footer>
 </main>
 
-<div id="editor" class="modal" hidden>
+<div id="editor" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="editor-title">
   <div class="modal-card">
     <div class="modal-head">
-      <span class="label">palettes</span>
+      <span class="label" id="editor-title">palettes</span>
       <button class="mini" id="editor-close" type="button">close</button>
     </div>
     <p class="hint">one muse per block. ramp is light→dark by default — flip with ⇄ on the bench. hex only, no <code>#</code> needed.</p>
@@ -122,6 +129,6 @@
   </div>
 </div>
 
-<script src="typesetter.js?v=20261213p"></script>
+<script src="typesetter.js?v=20261213q"></script>
 </body>
 </html>
