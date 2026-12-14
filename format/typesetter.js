@@ -278,7 +278,12 @@
          on the way out, because html (and tumblr) collapses the extras */
       t.nodeValue = t.nodeValue
         .replace(/\u00a0/g, ' ')
-        .replace(/ {2,}/g, function (m) { return new Array(m.length + 1).join('\u00a0'); });
+        .replace(/ {2,}/g, function (m) {
+          /* n-1 nbsp then ONE ordinary space: the run still shows its gaps, but
+             the trailing space leaves a line-break opportunity — all-nbsp glues
+             the words together and the browser then snaps them mid-word */
+          return new Array(m.length).join('\u00a0') + ' ';
+        });
     });
 
     Array.prototype.forEach.call(root.querySelectorAll('span'), function (s) {
@@ -302,7 +307,7 @@
       .replace(/(\s*<br>\s*)+$/, '')
       .replace(/\s*\n\s*/g, ' ')
       .trim();
-    return out.replace(/\u00a0/g, '&nbsp;');
+    return out.replace(/\u00a0/g, '&nbsp;').replace(/(&nbsp;)+$/, '');
   }
 
   /* --------------------------------------------------------------- state */
