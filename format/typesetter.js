@@ -338,11 +338,27 @@
       b.remove();
     });
 
+    /* Enter in a pre-wrap editable inserts a literal newline character, not a
+       <br> — so the pad showed the break and the export silently ate it. turn
+       every real newline in the text into a break before anything else looks
+       at the string, or the whitespace pass below flattens it to a space. */
+    textNodesIn(root).forEach(function (t) {
+      if (t.nodeValue.indexOf('\n') === -1) return;
+      var parts = t.nodeValue.split('\n');
+      var frag = doc.createDocumentFragment();
+      parts.forEach(function (part, i) {
+        if (i) frag.appendChild(doc.createElement('br'));
+        if (part) frag.appendChild(doc.createTextNode(part));
+      });
+      t.parentNode.replaceChild(frag, t);
+    });
+
     textNodesIn(root).forEach(function (t) {
       /* nbsp arrives from paste; a run of two or more real spaces becomes nbsp
          on the way out, because html (and tumblr) collapses the extras */
       t.nodeValue = t.nodeValue
         .replace(/\u00a0/g, ' ')
+        .replace(/\t/g, ' ')
         .replace(/ {2,}/g, function (m) {
           /* n-1 nbsp then ONE ordinary space: the run still shows its gaps, but
              the trailing space leaves a line-break opportunity — all-nbsp glues
@@ -367,7 +383,6 @@
     });
 
     var out = root.innerHTML
-      .replace(/(\s*<br>\s*){3,}/g, '<br><br>')
       .replace(/^(\s*<br>\s*)+/, '')
       .replace(/(\s*<br>\s*)+$/, '')
       .replace(/\s*\n\s*/g, ' ')
