@@ -67,25 +67,27 @@
 
   function isWs(ch) { return /\s/.test(ch); }
 
+  /* marks and gradients have to move whole grapheme clusters, not code points:
+     splitting a decomposed accent or a ZWJ emoji detaches the base from what
+     follows it. Intl.Segmenter is the only correct answer; Array.from is the
+     fallback so the bench still runs on something ancient. */
+  var SEGMENTER = null;
+  function segment(text) {
+    if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+      if (!SEGMENTER) SEGMENTER = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+      return Array.from(SEGMENTER.segment(String(text)), function (s) { return s.segment; });
+    }
+    return Array.from(String(text));
+  }
+
   /* attach a combining mark after every non-space character. stacking a
      different mark is allowed; re-applying the same one is a no-op. */
   function applyMark(text, key) {
     var cp = String.fromCodePoint(MARKS[key]);
-    var chars = Array.from(text);
-    var out = '';
-    for (var i = 0; i < chars.length; i++) {
-      var ch = chars[i];
-      out += ch;
-      if (isWs(ch) || MARK_CHARS.indexOf(ch) !== -1) continue;
-      var j = i + 1;
-      var carried = false;
-      while (j < chars.length && MARK_CHARS.indexOf(chars[j]) !== -1) {
-        if (chars[j] === cp) carried = true;
-        j++;
-      }
-      if (!carried) out += cp;
-    }
-    return out;
+    return segment(text).map(function (g) {
+      if (/^\s+$/.test(g)) return g;
+      return Array.from(g).indexOf(cp) !== -1 ? g : g + cp;
+    }).join('');
   }
 
   function stripMark(text, key) {
@@ -146,13 +148,17 @@
   }
 
   /* does the run already carry this mark? used to make ⌘U a toggle */
+  /* true only when every visible cluster carries the mark, so ⌘U on a partially
+     underlined phrase finishes the job instead of stripping it */
   function carriesMark(text, key) {
     var cp = String.fromCodePoint(MARKS[key]);
-    var chars = Array.from(text);
-    for (var i = 0; i < chars.length; i++) {
-      if (chars[i] === cp) return true;
-    }
-    return false;
+    var any = false, all = true;
+    segment(text).forEach(function (g) {
+      if (/^\s+$/.test(g)) return;
+      any = true;
+      if (Array.from(g).indexOf(cp) === -1) all = false;
+    });
+    return any && all;
   }
 
   function respaceText(text, n) {
@@ -755,15 +761,92 @@
       var r = liveRange();
       if (!pal) return flash('no palette open');
       if (!r) return flash('select some text first');
-      var text = fragText(r.cloneContents());
-      if (!text.replace(/\s/g, '')) return;
-      var html = gradientHTML(text, rampOf(pal), { perLetter: state.perLetter });
-      r.deleteContents();
-      var holder = document.createElement('span');
-      holder.className = 'ts-run';
-      holder.innerHTML = html;
-      r.insertNode(holder);
-      selectContents(holder);
+
+      /* recolour in place. flattening the selection to text threw away bold,
+         links and <small> along with the runs it was replacing. */
+      var nodes = textNodesInRange(r);
+      var shells = [];
+      nodes.forEach(function (t) {
+        var up = t.parentNode;
+        while (up && up !== pad && up.nodeType === 1) {
+          if (up.style && up.style.color && shells.indexOf(up) === -1) shells.push(up);
+          up = up.parentNode;
+        }
+      });
+      shells.reverse().forEach(function (s) { if (s.parentNode) unwrap(s); });
+
+      nodes = textNodesInRange(r);
+      if (!nodes.length) return flash('select some text first');
+
+      var clusters = [];
+      nodes.forEach(function (t) {
+        segment(t.nodeValue).forEach(function (g) { clusters.push({ node: t, text: g }); });
+      });
+
+      var visible = clusters.filter(function (c) { return !/^\s+$/.test(c.text); }).length;
+      if (!visible) return flash('select some text first');
+
+      var ramp = rampOf(pal);
+      var per = state.perLetter == null ? visible <= 28 : !!state.perLetter;
+      var stops = null, groupColours = null, sizes = null, m = 0;
+      if (per) {
+        stops = rampStops(ramp, visible);
+      } else {
+        m = Math.min(ramp.length >= 3 ? ramp.length : 5, visible);
+        groupColours = rampStops(ramp, m);
+        sizes = distribute(visible, m);
+      }
+
+      var seen = 0, gi = 0, used = 0;
+      clusters.forEach(function (c) {
+        var ws = /^\s+$/.test(c.text);
+        if (per) {
+          c.colour = ws ? null : stops[Math.min(seen, stops.length - 1)];
+          if (!ws) seen++;
+        } else {
+          if (!ws && used >= sizes[gi]) { gi = Math.min(gi + 1, m - 1); used = 0; }
+          c.colour = groupColours[gi];
+          if (!ws) used++;
+        }
+      });
+
+      var buckets = [];
+      clusters.forEach(function (c) {
+        var last = buckets[buckets.length - 1];
+        if (!last || last.node !== c.node) buckets.push(last = { node: c.node, items: [] });
+        last.items.push(c);
+      });
+
+      var painted = [];
+      buckets.forEach(function (bucket) {
+        var frag = document.createDocumentFragment();
+        var openSpan = null, openColour = null;
+        bucket.items.forEach(function (c) {
+          if (!c.colour) {
+            openSpan = null; openColour = null;
+            frag.appendChild(document.createTextNode(c.text));
+            return;
+          }
+          if (openColour !== c.colour) {
+            openSpan = document.createElement('span');
+            openSpan.setAttribute('style', 'color: ' + c.colour + ';');
+            frag.appendChild(openSpan);
+            openColour = c.colour;
+          }
+          openSpan.appendChild(document.createTextNode(c.text));
+        });
+        Array.prototype.forEach.call(frag.childNodes, function (n) { painted.push(n); });
+        bucket.node.parentNode.replaceChild(frag, bucket.node);
+      });
+
+      if (painted.length) {
+        var again = document.createRange();
+        again.setStartBefore(painted[0]);
+        again.setEndAfter(painted[painted.length - 1]);
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(again);
+      }
       sync();
     }
 
@@ -884,16 +967,37 @@
       if (!r) return flash('select some text first');
       var font = key === 'plain' ? null : FONT_BY_KEY[key];
       if (key !== 'plain' && !font) return;
+
+      /* style is converted, not stacked: going from serif to mono means plain
+         first, otherwise the letters are not ascii and nothing matches */
+      var plans = textNodesInRange(r).map(function (t) {
+        var flat = plainText(t.nodeValue);
+        return { t: t, next: font ? convertFont(flat, font) : flat };
+      });
+      if (!plans.length) return flash('select some text first');
+      if (!plans.some(function (p) { return p.next !== p.t.nodeValue; })) {
+        return flash(key === 'plain' ? 'no styled letters here' : 'already in that style');
+      }
+
       var el = wrapSelection(r, function () {
         var s = document.createElement('span');
         s.className = 'ts-run';
         return s;
       });
+      /* collapse any ts-run wrappers this one landed inside, so repeating the
+         same font does not build a stack of nested spans */
+      var up = el.parentNode;
+      while (up && up !== pad && up.nodeType === 1 &&
+             up.classList && up.classList.contains('ts-run')) {
+        var higher = up.parentNode;
+        unwrap(up);
+        up = higher;
+      }
       var changed = 0;
       textNodesIn(el).forEach(function (t) {
-        var next = font ? convertFont(t.nodeValue, font) : plainText(t.nodeValue);
-        if (next !== t.nodeValue) changed++;
-        t.nodeValue = next;
+        var flat = plainText(t.nodeValue);
+        var next = font ? convertFont(flat, font) : flat;
+        if (next !== t.nodeValue) { changed++; t.nodeValue = next; }
       });
       if (!changed) { flash(key === 'plain' ? 'no styled letters here' : 'already in that style'); return; }
       selectContents(el);
@@ -1008,12 +1112,32 @@
        the on-screen line wrapping as literal newlines, which splits words when
        pasted. take the copy over: real text (no soft wraps) plus normalised
        html, so colour, marks and the extra spaces all survive. */
+    /* cloneContents keeps the elements the range *crosses* but drops the ones
+       it merely sits inside, so copying half a coloured run gave bare text.
+       re-wrap the clone in copies of those ancestors, innermost first. */
+    function cloneWithAncestors(r) {
+      var frag = r.cloneContents();
+      var chain = [], node = r.commonAncestorContainer;
+      while (node && node !== pad) {
+        if (node.nodeType === 1) chain.push(node);
+        node = node.parentNode;
+      }
+      chain.forEach(function (anc) {
+        if (!/^(SPAN|B|I|STRONG|EM|SMALL|A|U)$/.test(anc.nodeName)) return;
+        var shell = anc.cloneNode(false);
+        shell.appendChild(frag);
+        frag = document.createDocumentFragment();
+        frag.appendChild(shell);
+      });
+      return frag;
+    }
+
     function copyPayload() {
       var sel = window.getSelection();
       var r = sel.rangeCount ? sel.getRangeAt(0) : null;
       var frag;
       if (r && !r.collapsed && pad.contains(r.commonAncestorContainer)) {
-        frag = r.cloneContents();
+        frag = cloneWithAncestors(r);
       } else {
         frag = document.createDocumentFragment();
         Array.prototype.forEach.call(pad.childNodes, function (n) {
@@ -1383,7 +1507,8 @@
     hexToRgb: hexToRgb, checkHex: checkHex, rgbToHex: rgbToHex,
     rampStops: rampStops, distribute: distribute,
     gradientLine: gradientLine, gradientHTML: gradientHTML,
-    FONTS: FONTS, convertFont: convertFont, plainText: plainText, respaceText: respaceText,
+    FONTS: FONTS, FONT_BY_KEY: FONT_BY_KEY, convertFont: convertFont, plainText: plainText, respaceText: respaceText,
+    segment: segment,
     carriesMark: carriesMark, isColourEl: isColourEl, fragHTML: fragHTML,
     normalizeHTML: normalizeHTML, fragText: fragText, escHtml: escHtml,
     sanitizeHTML: sanitizeHTML, parseColor: parseColor, safeHref: safeHref,
