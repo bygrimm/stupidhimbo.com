@@ -170,9 +170,11 @@ button:focus-visible, [contenteditable]:focus-visible, input:focus-visible {
 .preview { height: 300px; }
 .htmlout {
   font-family: var(--mono); font-size: .68rem; line-height: 1.7;
-  padding: .8rem .9rem; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
+  padding: .8rem .9rem; white-space: pre-wrap; overflow-wrap: anywhere;
   color: #9fb08f; max-height: 300px; overflow: auto;
+  resize: vertical;
 }
+.htmlout:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 [hidden] { display: none !important; }
 
 .foot {

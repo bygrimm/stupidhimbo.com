@@ -262,6 +262,48 @@
     return el;
   }
 
+  /* the html box is editable, so treat whatever lands there as input: keep
+     the tags tumblr actually honours, strip handlers and javascript: urls,
+     normalise span colour, unwrap anything else but keep its text */
+  var ALLOWED_TAGS = { B: 1, STRONG: 1, I: 1, EM: 1, SMALL: 1, A: 1, BR: 1, SPAN: 1, U: 1 };
+  /* dropped whole, contents and all — unwrapping a script would print its code */
+  var DROPPED_TAGS = { SCRIPT: 1, STYLE: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, META: 1, LINK: 1, TEMPLATE: 1 };
+
+  function sanitizeHTML(html) {
+    var doc = new DOMParser().parseFromString('<div id="tssafe">' + html + '</div>', 'text/html');
+    var root = doc.getElementById('tssafe');
+
+    (function clean(node) {
+      Array.prototype.slice.call(node.childNodes).forEach(function (n) {
+        if (n.nodeType === 8) { n.remove(); return; }
+        if (n.nodeType !== 1) return;
+        if (DROPPED_TAGS[n.nodeName]) { n.remove(); return; }
+        if (!ALLOWED_TAGS[n.nodeName]) {
+          unwrap(n);
+          return;
+        }
+        Array.prototype.slice.call(n.attributes).forEach(function (a) {
+          var name = a.name.toLowerCase();
+          if (n.nodeName === 'SPAN' && name === 'style') {
+            var m = (a.value || '').match(/color\s*:\s*(#[0-9a-fA-F]{3,8})/);
+            if (m && checkHex(m[1])) n.setAttribute('style', 'color: ' + checkHex(m[1]) + ';');
+            else n.removeAttribute('style');
+            return;
+          }
+          if (n.nodeName === 'A' && name === 'href') {
+            if (/^\s*javascript:/i.test(a.value || '')) n.removeAttribute('href');
+            return;
+          }
+          if (name === 'class') return;
+          n.removeAttribute(a.name);
+        });
+        clean(n);
+      });
+    })(root);
+
+    return root.innerHTML;
+  }
+
   function fragHTML(frag) {
     var box = document.createElement('div');
     box.appendChild(frag.cloneNode(true));
@@ -850,7 +892,8 @@
 
     function render() {
       var html = currentHTML();
-      htmlout.textContent = html;
+      /* never overwrite the box while rowan is typing in it */
+      if (document.activeElement !== htmlout) htmlout.value = html;
       outCount.textContent = String(html.length);
       renderPreview(html);
     }
@@ -964,6 +1007,12 @@
     }
 
     function sync(typing) { pushHistory(typing === true); }
+
+    htmlout.addEventListener('input', function () {
+      pad.innerHTML = sanitizeHTML(htmlout.value);
+      lastPushAt = 0;
+      sync(true);
+    });
 
     document.getElementById('copy-btn').addEventListener('click', function () {
       copyText(currentHTML());
@@ -1172,6 +1221,7 @@
     FONTS: FONTS, convertFont: convertFont, plainText: plainText, respaceText: respaceText,
     carriesMark: carriesMark, isColourEl: isColourEl, fragHTML: fragHTML,
     normalizeHTML: normalizeHTML, fragText: fragText, escHtml: escHtml,
+    sanitizeHTML: sanitizeHTML,
     SEED: SEED
   };
   if (typeof window !== 'undefined') window.TS = API;
