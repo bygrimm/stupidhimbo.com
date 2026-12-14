@@ -1,8 +1,8 @@
 /* typesetter — colour post text from character palettes, lay real unicode
    underlines, hand back tumblr-safe html. no dependencies.
-   the goatcounter tag in index.html loads from zgo.at without SRI the same
-   way every other page on this domain does; it is a first-party analytics
-   endpoint we control, so the CDN-compromise case does not apply. */
+   the goatcounter tag in index.html is a third-party script on gc.zgo.at,
+   loaded without SRI like every other page here. it runs in this origin and
+   can read the pad, so treat it as third-party: it is not ours. */
 (function () {
   'use strict';
 
@@ -269,19 +269,71 @@
   /* dropped whole, contents and all — unwrapping a script would print its code */
   var DROPPED_TAGS = { SCRIPT: 1, STYLE: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, META: 1, LINK: 1, TEMPLATE: 1 };
 
+  var NAMED_COLOURS = {
+    black: '#000000', silver: '#c0c0c0', gray: '#808080', grey: '#808080',
+    white: '#ffffff', maroon: '#800000', red: '#ff0000', purple: '#800080',
+    fuchsia: '#ff00ff', magenta: '#ff00ff', green: '#008000', lime: '#00ff00',
+    olive: '#808000', yellow: '#ffff00', navy: '#000080', blue: '#0000ff',
+    teal: '#008080', aqua: '#00ffff', cyan: '#00ffff', orange: '#ffa500',
+    pink: '#ffc0cb', brown: '#a52a2a', gold: '#ffd700', beige: '#f5f5dc',
+    ivory: '#fffff0', coral: '#ff7f50', salmon: '#fa8072', tan: '#d2b48c'
+  };
+
+  /* pull text colour out of a style attribute by exact property name. a bare
+     /color\s*:/ match also fires inside background-color, which quietly
+     repainted runs that were only ever shaded. */
+  function parseColor(style) {
+    if (!style) return null;
+    var decls = String(style).split(';');
+    for (var i = 0; i < decls.length; i++) {
+      var at = decls[i].indexOf(':');
+      if (at < 0) continue;
+      if (decls[i].slice(0, at).trim().toLowerCase() !== 'color') continue;
+      var val = decls[i].slice(at + 1).trim().toLowerCase();
+      var hex = checkHex(val);
+      if (hex) return hex;
+      var m = val.match(/^rgba?\(([^)]+)\)$/);
+      if (m) {
+        var parts = m[1].split(/[,/\s]+/).filter(function (x) { return x !== ''; });
+        var rgb = parts.slice(0, 3).map(function (x) {
+          return x.charAt(x.length - 1) === '%' ? parseFloat(x) * 2.55 : parseFloat(x);
+        });
+        if (rgb.length === 3 && rgb.every(function (v) { return isFinite(v); })) return rgbToHex(rgb);
+      }
+      if (NAMED_COLOURS[val]) return NAMED_COLOURS[val];
+    }
+    return null;
+  }
+
+  /* hrefs come back in from tumblr and get typed into the link prompt by hand,
+     so only schemes that cannot execute survive. controls are stripped before
+     the test: 'jav&#x09;ascript:' and '\x01javascript:' both clear a plain
+     regex and then resolve as javascript: anyway. */
+  function safeHref(value) {
+    var raw = String(value == null ? '' : value).trim();
+    var probe = raw.replace(/[\u0000-\u0020\u007f]+/g, '').toLowerCase();
+    if (!probe) return null;
+    if (/^(https?:|mailto:)/.test(probe)) return raw;
+    if (/^[\/#?]/.test(probe)) return raw;
+    if (probe.indexOf(':') === -1 && /^[a-z0-9._~%\/-]+$/i.test(probe)) return raw;
+    return null;
+  }
+
   function scrubAttrs(src, dest) {
     Array.prototype.slice.call(src.attributes).forEach(function (a) {
       var name = a.name.toLowerCase();
       if (src.nodeName === 'SPAN' && name === 'style') {
-        var m = (a.value || '').match(/color\s*:\s*(#[0-9a-fA-F]{3,8})/);
-        if (m && checkHex(m[1])) dest.setAttribute('style', 'color: ' + checkHex(m[1]) + ';');
+        var colour = parseColor(a.value);
+        if (colour) dest.setAttribute('style', 'color: ' + colour + ';');
         return;
       }
       if (src.nodeName === 'A' && name === 'href') {
-        if (!/^\s*javascript:/i.test(a.value || '')) dest.setAttribute('href', a.value);
+        var href = safeHref(a.value);
+        if (href) dest.setAttribute('href', href);
         return;
       }
-      if (name === 'class') dest.setAttribute('class', a.value);
+      /* class never survives: pad content that inherits an app class ('.modal'
+         is a full-viewport overlay) is a styling weapon, not formatting */
     });
   }
 
@@ -327,21 +379,88 @@
     return box.innerHTML;
   }
 
+  /* space runs are counted over flattened text, not per text node. a run split
+     across two colour spans used to export as three plain spaces, which html
+     renders as one — the gaps in a formatted post collapsed at every boundary. */
+  function applySpaceRuns(root) {
+    var nodes = textNodesIn(root);
+    var slots = [], i;
+    nodes.forEach(function (t) {
+      var v = t.nodeValue.replace(/\u00a0/g, ' ').replace(/\t/g, ' ');
+      t.nodeValue = v;
+      for (i = 0; i < v.length; i++) slots.push({ t: t, ch: v.charAt(i) });
+    });
+    var at = 0;
+    while (at < slots.length) {
+      if (slots[at].ch !== ' ') { at++; continue; }
+      var end = at;
+      while (end < slots.length && slots[end].ch === ' ') end++;
+      if (end - at >= 2) {
+        /* n-1 nbsp then ONE ordinary space: all-nbsp glues the words and the
+           browser then snaps them mid-word */
+        for (var k = at; k < end - 1; k++) slots[k].ch = '\u00a0';
+        slots[end - 1].ch = ' ';
+      }
+      at = end;
+    }
+    var cursor = 0;
+    nodes.forEach(function (t) {
+      var len = t.nodeValue.length, s = '';
+      for (var n2 = 0; n2 < len; n2++) s += slots[cursor++].ch;
+      t.nodeValue = s;
+    });
+  }
+
+  /* the ×1/×2/×3 buttons: rebuild every run in these nodes to exactly n spaces,
+     across node boundaries, instead of doubling each node's own run */
+  function respaceNodes(nodes, n) {
+    var slots = [], i;
+    nodes.forEach(function (t) {
+      var v = t.nodeValue;
+      for (i = 0; i < v.length; i++) slots.push({ t: t, ch: v.charAt(i) });
+    });
+    function isSp(c) { return c === ' ' || c === '\t' || c === '\u00a0'; }
+    var at = 0;
+    while (at < slots.length) {
+      if (!isSp(slots[at].ch)) { at++; continue; }
+      var end = at;
+      while (end < slots.length && isSp(slots[end].ch)) end++;
+      /* the run becomes exactly n spaces, so a single space can widen and a
+         triple can narrow — the replacement rides on the run's first slot */
+      slots[at].ch = new Array(n + 1).join(' ');
+      for (var k = at + 1; k < end; k++) slots[k].ch = '';
+      at = end;
+    }
+    var groups = [];
+    slots.forEach(function (s) {
+      if (!groups.length || groups[groups.length - 1].t !== s.t) groups.push({ t: s.t, out: '' });
+      groups[groups.length - 1].out += s.ch;
+    });
+    groups.forEach(function (g) { g.t.nodeValue = g.out; });
+  }
+
+  function textNodesInRange(r) {
+    if (!r) return [];
+    if (r.commonAncestorContainer.nodeType === 3) return [r.commonAncestorContainer];
+    var out = [], tw = document.createTreeWalker(r.commonAncestorContainer, NodeFilter.SHOW_TEXT, null), n;
+    while ((n = tw.nextNode())) { if (r.intersectsNode(n)) out.push(n); }
+    return out;
+  }
+
   function normalizeHTML(html) {
     var doc = new DOMParser().parseFromString('<div id="tsroot">' + html + '</div>', 'text/html');
     var root = doc.getElementById('tsroot');
+    if (!root) return '';
 
     /* block wrappers become line breaks — tumblr wants <br>, not <div> */
-    Array.prototype.forEach.call(root.querySelectorAll('div,p,section,li,blockquote'), function (b) {
+    Array.prototype.forEach.call(root.querySelectorAll('div,p,section,li,blockquote,ul,ol'), function (b) {
       if (b.previousSibling) b.parentNode.insertBefore(doc.createElement('br'), b);
       while (b.firstChild) b.parentNode.insertBefore(b.firstChild, b);
       b.remove();
     });
 
     /* Enter in a pre-wrap editable inserts a literal newline character, not a
-       <br> — so the pad showed the break and the export silently ate it. turn
-       every real newline in the text into a break before anything else looks
-       at the string, or the whitespace pass below flattens it to a space. */
+       <br> — so the pad showed the break and the export silently ate it. */
     textNodesIn(root).forEach(function (t) {
       if (t.nodeValue.indexOf('\n') === -1) return;
       var parts = t.nodeValue.split('\n');
@@ -353,36 +472,26 @@
       t.parentNode.replaceChild(frag, t);
     });
 
-    textNodesIn(root).forEach(function (t) {
-      /* nbsp arrives from paste; a run of two or more real spaces becomes nbsp
-         on the way out, because html (and tumblr) collapses the extras */
-      t.nodeValue = t.nodeValue
-        .replace(/\u00a0/g, ' ')
-        .replace(/\t/g, ' ')
-        .replace(/ {2,}/g, function (m) {
-          /* n-1 nbsp then ONE ordinary space: the run still shows its gaps, but
-             the trailing space leaves a line-break opportunity — all-nbsp glues
-             the words together and the browser then snaps them mid-word */
-          return new Array(m.length).join('\u00a0') + ' ';
-        });
+    /* the export path obeys the same allowlist as the html pane, so nothing
+       pasted in or typed into the link prompt can carry a handler or scheme
+       out to tumblr */
+    var kept = document.createDocumentFragment();
+    sanitizeChildren(root, kept);
+    var clean = document.createElement('div');
+    clean.appendChild(kept);
+
+    applySpaceRuns(clean);
+
+    /* a span with no text colour is wrapping noise on the way out */
+    Array.prototype.forEach.call(clean.querySelectorAll('span'), function (s) {
+      if ((s.getAttribute('style') || '').indexOf('color') === -1) unwrap(s);
     });
 
-    Array.prototype.forEach.call(root.querySelectorAll('span'), function (s) {
-      var m = (s.getAttribute('style') || '').match(/color\s*:\s*(#[0-9a-fA-F]{3,8})/);
-      var isRun = s.classList.contains('ts-run');
-      var clean = m ? checkHex(m[1]) : null;
-      if (clean && !isRun) {
-        s.setAttribute('style', 'color: ' + clean + ';');
-      } else {
-        unwrap(s);
-      }
-    });
-
-    Array.prototype.forEach.call(root.querySelectorAll('b,i,strong,em,small,a,span'), function (el) {
+    Array.prototype.forEach.call(clean.querySelectorAll('b,i,strong,em,small,a,span'), function (el) {
       if (!el.textContent.trim() && !el.querySelector('*')) el.remove();
     });
 
-    var out = root.innerHTML
+    var out = clean.innerHTML
       .replace(/^(\s*<br>\s*)+/, '')
       .replace(/(\s*<br>\s*)+$/, '')
       .replace(/\s*\n\s*/g, ' ')
@@ -430,14 +539,36 @@
     return pal.ramp.length === ROLES.length ? ROLES[i] : '';
   }
 
+  /* a stored palette is user data we did not write: a hand-edited or truncated
+     entry used to throw before the UI existed, leaving a dead page. anything
+     that cannot be drawn is dropped, and an empty result falls back to seed. */
+  function tidyPalette(x) {
+    if (!x || typeof x !== 'object') return null;
+    var ramp = Array.isArray(x.ramp) ? x.ramp.map(checkHex).filter(Boolean) : [];
+    if (typeof x.id !== 'string' || !x.id) return null;
+    if (typeof x.name !== 'string' || !x.name) return null;
+    if (!ramp.length) return null;
+    return { id: x.id, name: x.name, slug: typeof x.slug === 'string' ? x.slug : '', ramp: ramp };
+  }
+
   function load() {
+    try {
+      return loadStored();
+    } catch (e) {
+      return cloneSeed();
+    }
+  }
+
+  function loadStored() {
     var parsed = null;
     try {
       var raw = localStorage.getItem(KEY);
       if (raw) parsed = JSON.parse(raw);
     } catch (e) { /* private mode, corrupt json — seed wins */ }
 
-    if (!Array.isArray(parsed) || !parsed.length) return cloneSeed();
+    if (!Array.isArray(parsed)) return cloneSeed();
+    parsed = parsed.map(tidyPalette).filter(Boolean);
+    if (!parsed.length) return cloneSeed();
 
     var onlyPlaceholders = parsed.every(function (x) {
       return LEGACY_IDS.indexOf(x.id) !== -1 || x.id === 'structural';
@@ -518,7 +649,7 @@
 
         var sw = document.createElement('div');
         sw.className = 'muse-swatches';
-        pal.ramp.forEach(function (hex) {
+        (pal.ramp || []).forEach(function (hex) {
           var b = document.createElement('button');
           b.type = 'button';
           b.className = 'sw';
@@ -638,21 +769,19 @@
 
     function respaceSelection(n) {
       var r = liveRange();
-      if (!r) {
-        textNodesIn(pad).forEach(function (t) { t.nodeValue = respaceText(t.nodeValue, n); });
-        sync();
-        flash('every gap is now ×' + n);
-        return;
-      }
-      var el = wrapSelection(r, function () {
-        var s = document.createElement('span');
-        s.className = 'ts-run';
-        return s;
-      });
-      textNodesIn(el).forEach(function (t) { t.nodeValue = respaceText(t.nodeValue, n); });
-      selectContents(el);
+      var nodes = r ? textNodesInRange(r) : textNodesIn(pad);
+      if (!nodes.length) return flash('nothing to respace');
+      var start = nodes[0], last = nodes[nodes.length - 1];
+      respaceNodes(nodes, n);
+      /* keep the selection so a second press works on the same words */
+      var again = document.createRange();
+      again.setStart(start, 0);
+      again.setEnd(last, last.nodeValue.length);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(again);
       sync();
-      flash('spaced ×' + n);
+      flash(r ? 'spaced ×' + n : 'every gap is now ×' + n);
     }
 
     function insertChar(ch) {
@@ -836,7 +965,9 @@
     document.getElementById('link-btn').addEventListener('click', function () {
       var url = window.prompt('link target', 'https://');
       if (!url || url === 'https://') return;
-      wrapInline('a', { href: url });
+      var href = safeHref(url);
+      if (!href) return flash('only http, https, mailto or a relative link');
+      wrapInline('a', { href: href });
     });
 
     document.getElementById('strip-btn').addEventListener('click', function () {
@@ -934,7 +1065,7 @@
        the browser's own undo stack never sees our rewrites (colour, marks,
        spacing are custom DOM surgery), so it either skips them or eats your
        typing. keep our own states and drive ⌘Z / ⌘⇧Z from them. */
-    var historyStack = [], hIndex = -1, lastPushAt = 0, coalesceStart = 0;
+    var historyStack = [], hIndex = -1, lastPushAt = 0, coalesceStart = 0, lastPushWasTyping = false;
 
     function offsetIn(root, node, offset) {
       var total = 0, done = false;
@@ -1003,7 +1134,7 @@
       var html = pad.innerHTML;
       if (hIndex >= 0 && historyStack[hIndex].html === html) { render(); return; }
       var now = Date.now();
-      var coalesce = !!typing && hIndex >= 0 &&
+      var coalesce = !!typing && lastPushWasTyping && hIndex >= 0 &&
         lastPushAt && (now - lastPushAt) < 500 &&
         coalesceStart && (now - coalesceStart) < 2000;
       if (coalesce) {
@@ -1016,12 +1147,14 @@
         hIndex = historyStack.length - 1;
       }
       lastPushAt = now;
+      lastPushWasTyping = !!typing;
       render();
     }
 
     function restoreState(st) {
       pad.innerHTML = st.html;
       lastPushAt = 0;
+      lastPushWasTyping = false;
       render();
       restoreOffsets(st.sel);
     }
@@ -1253,7 +1386,8 @@
     FONTS: FONTS, convertFont: convertFont, plainText: plainText, respaceText: respaceText,
     carriesMark: carriesMark, isColourEl: isColourEl, fragHTML: fragHTML,
     normalizeHTML: normalizeHTML, fragText: fragText, escHtml: escHtml,
-    sanitizeHTML: sanitizeHTML,
+    sanitizeHTML: sanitizeHTML, parseColor: parseColor, safeHref: safeHref,
+    tidyPalette: tidyPalette, respaceNodes: respaceNodes, applySpaceRuns: applySpaceRuns,
     SEED: SEED
   };
   if (typeof window !== 'undefined') window.TS = API;
