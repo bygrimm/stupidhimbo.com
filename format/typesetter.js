@@ -730,6 +730,11 @@
       });
     });
 
+    document.getElementById('undo-btn').addEventListener('mousedown', function (e) { e.preventDefault(); });
+    document.getElementById('redo-btn').addEventListener('mousedown', function (e) { e.preventDefault(); });
+    document.getElementById('undo-btn').addEventListener('click', undoOne);
+    document.getElementById('redo-btn').addEventListener('click', redoOne);
+
     var uncolourBtn = document.getElementById('uncolour-btn');
     uncolourBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
     uncolourBtn.addEventListener('click', clearColourSelection);
@@ -766,7 +771,7 @@
     });
 
     /* --- enter = <br>, so the post serialises the way tumblr wants --- */
-    pad.addEventListener('input', sync);
+    pad.addEventListener('input', function () { typingSince = Date.now(); sync(); });
     pad.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -776,8 +781,14 @@
     /* ⌘B / ⌘I stay native (execCommand keeps the typing state), ⌘U is ours
        because underline here is a combining character, not text-decoration */
     pad.addEventListener('keydown', function (e) {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       var k = (e.key || '').toLowerCase();
+      if (k === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redoOne(); else undoOne();
+        return;
+      }
+      if (k === 'y') { e.preventDefault(); redoOne(); return; }
       if (k === 'b' || k === 'i') {
         e.preventDefault();
         document.execCommand(k === 'b' ? 'bold' : 'italic');
@@ -837,12 +848,120 @@
         'body{word-wrap:break-word}</style><body>' + (html || '<span style="color:#6d6a65;font-family:system-ui;font-size:12px">nothing yet</span>');
     }
 
-    function sync() {
+    function render() {
       var html = currentHTML();
       htmlout.textContent = html;
       outCount.textContent = String(html.length);
       renderPreview(html);
     }
+
+    /* ---- history ----
+       the browser's own undo stack never sees our rewrites (colour, marks,
+       spacing are custom DOM surgery), so it either skips them or eats your
+       typing. keep our own states and drive ⌘Z / ⌘⇧Z from them. */
+    var historyStack = [], hIndex = -1, typingSince = 0, coalesceStart = 0;
+
+    function offsetIn(root, node, offset) {
+      var total = 0, done = false;
+      (function walk(n) {
+        if (done || !n) return;
+        if (n === node) {
+          if (n.nodeType === 3) { total += Math.min(offset, n.nodeValue.length); }
+          else { total += offset; }
+          done = true;
+          return;
+        }
+        if (n.nodeType === 3) { total += n.nodeValue.length; return; }
+        for (var i = 0; i < n.childNodes.length && !done; i++) walk(n.childNodes[i]);
+      })(root);
+      return total;
+    }
+
+    function selectionOffsets() {
+      var sel = window.getSelection();
+      if (!sel.rangeCount) return null;
+      var r = sel.getRangeAt(0);
+      if (!pad.contains(r.commonAncestorContainer) && r.commonAncestorContainer !== pad) return null;
+      return {
+        start: offsetIn(pad, r.startContainer, r.startOffset),
+        end: offsetIn(pad, r.endContainer, r.endOffset)
+      };
+    }
+
+    function pointAt(total) {
+      var seen = 0, found = null;
+      (function walk(n) {
+        if (found) return;
+        if (n.nodeType === 3) {
+          var len = n.nodeValue.length;
+          if (total <= seen + len) { found = { node: n, offset: total - seen }; return; }
+          seen += len;
+          return;
+        }
+        for (var i = 0; i < n.childNodes.length && !found; i++) walk(n.childNodes[i]);
+      })(pad);
+      if (!found) {
+        var last = pad.lastChild;
+        found = last && last.nodeType === 3
+          ? { node: last, offset: last.nodeValue.length }
+          : { node: pad, offset: pad.childNodes.length };
+      }
+      return found;
+    }
+
+    function restoreOffsets(o) {
+      if (!o) return;
+      var a = pointAt(o.start), b = pointAt(o.end);
+      try {
+        var r = document.createRange();
+        r.setStart(a.node, a.offset);
+        r.setEnd(b.node, b.offset);
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(r);
+      } catch (e) { /* stale offsets after a big change — caret stays put */ }
+    }
+
+    function pushHistory() {
+      var html = pad.innerHTML;
+      if (hIndex >= 0 && historyStack[hIndex].html === html) { render(); return; }
+      var now = Date.now();
+      /* merge a typing burst into one step, but never into an endless one:
+         a run older than two seconds starts a fresh step so a long paragraph
+         does not collapse into a single un-undoable blob */
+      var coalesce = hIndex >= 0 && typingSince && (now - typingSince) < 500 &&
+        coalesceStart && (now - coalesceStart) < 2000;
+      if (coalesce) {
+        historyStack[hIndex] = { html: html, sel: selectionOffsets() };
+      } else {
+        coalesceStart = now;
+        historyStack = historyStack.slice(0, hIndex + 1);
+        historyStack.push({ html: html, sel: selectionOffsets() });
+        if (historyStack.length > 80) historyStack.shift();
+        hIndex = historyStack.length - 1;
+      }
+      render();
+    }
+
+    function restoreState(st) {
+      pad.innerHTML = st.html;
+      typingSince = 0;
+      render();
+      restoreOffsets(st.sel);
+    }
+
+    function undoOne() {
+      if (hIndex <= 0) return flash('nothing to undo');
+      hIndex--;
+      restoreState(historyStack[hIndex]);
+    }
+
+    function redoOne() {
+      if (hIndex >= historyStack.length - 1) return flash('nothing to redo');
+      hIndex++;
+      restoreState(historyStack[hIndex]);
+    }
+
+    function sync() { pushHistory(); }
 
     document.getElementById('copy-btn').addEventListener('click', function () {
       copyText(currentHTML());
@@ -1034,7 +1153,8 @@
       wrapInline: wrapInline, applyFontSelection: applyFontSelection,
       respaceSelection: respaceSelection, insertChar: insertChar,
       clearColourSelection: clearColourSelection, toggleMarkSelection: toggleMarkSelection,
-      copyPayload: copyPayload,
+      copyPayload: copyPayload, undoOne: undoOne, redoOne: redoOne,
+      historyDepth: function () { return historyStack.length; },
       currentHTML: currentHTML, state: state
     };
   }
