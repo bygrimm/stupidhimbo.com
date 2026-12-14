@@ -771,7 +771,7 @@
     });
 
     /* --- enter = <br>, so the post serialises the way tumblr wants --- */
-    pad.addEventListener('input', function () { typingSince = Date.now(); sync(); });
+    pad.addEventListener('input', function () { sync(true); });
     pad.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -859,7 +859,7 @@
        the browser's own undo stack never sees our rewrites (colour, marks,
        spacing are custom DOM surgery), so it either skips them or eats your
        typing. keep our own states and drive ⌘Z / ⌘⇧Z from them. */
-    var historyStack = [], hIndex = -1, typingSince = 0, coalesceStart = 0;
+    var historyStack = [], hIndex = -1, lastPushAt = 0, coalesceStart = 0;
 
     function offsetIn(root, node, offset) {
       var total = 0, done = false;
@@ -921,14 +921,15 @@
       } catch (e) { /* stale offsets after a big change — caret stays put */ }
     }
 
-    function pushHistory() {
+    /* `typing` is passed by the input handler only. Keying coalescing off the
+       event instead of a clock keeps programmatic edits (clear, fonts, colour)
+       as their own steps even if they land a millisecond after typing. */
+    function pushHistory(typing) {
       var html = pad.innerHTML;
       if (hIndex >= 0 && historyStack[hIndex].html === html) { render(); return; }
       var now = Date.now();
-      /* merge a typing burst into one step, but never into an endless one:
-         a run older than two seconds starts a fresh step so a long paragraph
-         does not collapse into a single un-undoable blob */
-      var coalesce = hIndex >= 0 && typingSince && (now - typingSince) < 500 &&
+      var coalesce = !!typing && hIndex >= 0 &&
+        lastPushAt && (now - lastPushAt) < 500 &&
         coalesceStart && (now - coalesceStart) < 2000;
       if (coalesce) {
         historyStack[hIndex] = { html: html, sel: selectionOffsets() };
@@ -939,12 +940,13 @@
         if (historyStack.length > 80) historyStack.shift();
         hIndex = historyStack.length - 1;
       }
+      lastPushAt = now;
       render();
     }
 
     function restoreState(st) {
       pad.innerHTML = st.html;
-      typingSince = 0;
+      lastPushAt = 0;
       render();
       restoreOffsets(st.sel);
     }
@@ -961,7 +963,7 @@
       restoreState(historyStack[hIndex]);
     }
 
-    function sync() { pushHistory(); }
+    function sync(typing) { pushHistory(typing === true); }
 
     document.getElementById('copy-btn').addEventListener('click', function () {
       copyText(currentHTML());
