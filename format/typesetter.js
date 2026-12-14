@@ -793,6 +793,92 @@
       sync();
     }
 
+    /* <small> nests, so wrapping on every press shrank the run by .85 each
+       time and nothing could undo it. one press small, next press back. */
+    function toggleSmall() {
+      var r = liveRange();
+      if (!r) {
+        /* bare caret: act on the word it sits in, the way ⌘U does */
+        var sel = window.getSelection();
+        if (!sel.rangeCount || !pad.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+          return flash('select some text first');
+        }
+        try {
+          sel.modify('move', 'backward', 'word');
+          sel.modify('extend', 'forward', 'word');
+        } catch (e) { return flash('select the words first'); }
+        r = liveRange();
+        if (!r) return flash('select some text first');
+      }
+
+      var inSmall = false, node = r.commonAncestorContainer;
+      while (node && node !== pad) {
+        if (node.nodeType === 1 && node.nodeName === 'SMALL') { inSmall = true; break; }
+        node = node.parentNode;
+      }
+
+      if (!inSmall) {
+        var el = wrapSelection(r, function () { return document.createElement('small'); });
+        selectContents(el);
+        sync();
+        return;
+      }
+
+      /* split the small shells around the selection and drop the middle, so a
+         partial selection only frees the words that were selected */
+      var holder = wrapSelection(r, function () {
+        var s = document.createElement('span');
+        s.className = 'ts-run';
+        return s;
+      });
+
+      var node2 = holder.parentNode, shells = [];
+      while (node2 && node2 !== pad) {
+        if (node2.nodeType === 1 && node2.nodeName === 'SMALL') shells.push(node2);
+        node2 = node2.parentNode;
+      }
+      shells.reverse().forEach(function (A) {
+        var head = document.createRange();
+        head.setStart(A, 0);
+        head.setEndBefore(holder);
+        var headFrag = head.extractContents();
+        if (headFrag.textContent || headFrag.querySelector('*')) {
+          var hc = A.cloneNode(false);
+          hc.appendChild(headFrag);
+          A.parentNode.insertBefore(hc, A);
+        }
+        var tail = document.createRange();
+        tail.setStartAfter(holder);
+        tail.setEnd(A, A.childNodes.length);
+        var tailFrag = tail.extractContents();
+        if (tailFrag.textContent || tailFrag.querySelector('*')) {
+          var tc = A.cloneNode(false);
+          tc.appendChild(tailFrag);
+          A.parentNode.insertBefore(tc, A.nextSibling);
+        }
+        unwrap(A);
+      });
+
+      /* extraction can leave an empty shell behind; it would still shrink the
+         next character typed beside it */
+      Array.prototype.forEach.call(pad.querySelectorAll('small'), function (s) {
+        if (!s.textContent && !s.querySelector('*')) s.remove();
+      });
+
+      var kids = Array.prototype.slice.call(holder.childNodes);
+      unwrap(holder);
+      if (kids.length) {
+        var back = document.createRange();
+        back.setStartBefore(kids[0]);
+        back.setEndAfter(kids[kids.length - 1]);
+        var sel2 = window.getSelection();
+        sel2.removeAllRanges();
+        sel2.addRange(back);
+      }
+      sync();
+      flash('back to full size');
+    }
+
     function doGradient() {
       var pal = activePalette();
       var r = liveRange();
@@ -1094,7 +1180,7 @@
       btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
       btn.addEventListener('click', function () {
         var f = btn.dataset.fmt;
-        if (f === 'small') return wrapInline('small');
+        if (f === 'small') return toggleSmall();
         document.execCommand(f === 'bold' ? 'bold' : 'italic');
         sync();
       });
