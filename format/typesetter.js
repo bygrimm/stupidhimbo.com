@@ -1534,10 +1534,13 @@
     /* --- output --- */
     function currentHTML() { return normalizeHTML(pad.innerHTML); }
 
-    var lastPreviewHtml = null;
+    /* the key carries the theme too: hashing html alone meant flipping the dash
+       while the text stood still never rebuilt the preview iframe */
+    var lastPreviewKey = null;
     function renderPreview(html) {
-      if (html === lastPreviewHtml) return;
-      lastPreviewHtml = html;
+      var key = state.theme + '\n' + html;
+      if (key === lastPreviewKey) return;
+      lastPreviewKey = key;
       var face = '15px/1.55 "Helvetica Neue",HelveticaNeue,Helvetica,Arial,sans-serif';
       var css = state.theme === 'dark'
         ? 'body{margin:0;padding:24px 26px;background:#16181a;color:#d7d3cc;font:' + face + '}a{color:#a9b978}small{font-size:.85em}'
@@ -1704,6 +1707,7 @@
     document.getElementById('theme-btn').addEventListener('click', function (e) {
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
       e.target.textContent = state.theme === 'dark' ? 'light dash' : 'dark dash';
+      pad.classList.toggle('light', state.theme === 'light');
       sync();
     });
 
