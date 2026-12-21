@@ -26,10 +26,14 @@
      messletters codepoint data rather than typed by hand. non-ASCII passes
      through, so colour spans and combining marks survive a font change. */
   var FONTS = [
-    { key: 'serif-bold-italic', label: 'serif bold italic', lower: '𝒂𝒃𝒄𝒅𝒆𝒇𝒈𝒉𝒊𝒋𝒌𝒍𝒎𝒏𝒐𝒑𝒒𝒓𝒔𝒕𝒖𝒗𝒘𝒙𝒚𝒛', upper: '𝑨𝑩𝑪𝑫𝑬𝑭𝑮𝑯𝑰𝑱𝑲𝑳𝑴𝑵𝑶𝑷𝑸𝑹𝑺𝑻𝑼𝑽𝑾𝑿𝒀𝒁', digits: '𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖𝟗' },
-    { key: 'serif-italic', label: 'serif italic', lower: '𝑎𝑏𝑐𝑑𝑒𝑓𝑔𝘩𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧', upper: '𝐴𝐵𝐶𝐷𝐸𝐹𝐺𝐻𝐼𝐽𝐾𝐿𝑀𝑁𝑂𝑃𝑄𝑅𝑆𝑇𝑈𝑉𝑊𝑋𝑌𝑍', digits: '𝟶𝟷𝟸𝟹𝟺𝟻𝟼𝟽𝟾𝟿' },
-    { key: 'script-bold', label: 'script bold', lower: '𝓪𝓫𝓬𝓭𝓮𝓯𝓰𝓱𝓲𝓳𝓴𝓵𝓶𝓷𝓸𝓹𝓺𝓻𝓼𝓽𝓾𝓿𝔀𝔁𝔂𝔃', upper: '𝓐𝓑𝓒𝓓𝓔𝓕𝓖𝓗𝓘𝓙𝓚𝓛𝓜𝓝𝓞𝓟𝓠𝓡𝓢𝓣𝓤𝓥𝓦𝓧𝓨𝓩', digits: '𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖𝟗' },
-    { key: 'mono', label: 'mono', lower: '𝚊𝚋𝚌𝚍𝚎𝚏𝚐𝚑𝚒𝚓𝚔𝚕𝚖𝚗𝚘𝚙𝚚𝚛𝚜𝚝𝚞𝚟𝚠𝚡𝚢𝚣', upper: '𝙰𝙱𝙲𝙳𝙴𝙵𝙶𝙷𝙸𝙹𝙺𝙻𝙼𝙽𝙾𝙿𝚀𝚁𝚂𝚃𝚄𝚅𝚆𝚇𝚈𝚉', digits: '𝟶𝟷𝟸𝟹𝟺𝟻𝟼𝟽𝟾𝟿' }
+    { key: 'serif-bold-italic', lower: '𝒂𝒃𝒄𝒅𝒆𝒇𝒈𝒉𝒊𝒋𝒌𝒍𝒎𝒏𝒐𝒑𝒒𝒓𝒔𝒕𝒖𝒗𝒘𝒙𝒚𝒛', upper: '𝑨𝑩𝑪𝑫𝑬𝑭𝑮𝑯𝑰𝑱𝑲𝑳𝑴𝑵𝑶𝑷𝑸𝑹𝑺𝑻𝑼𝑽𝑾𝑿𝒀𝒁', digits: '𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖𝟗' },
+    { key: 'serif-italic', lower: '𝑎𝑏𝑐𝑑𝑒𝑓𝑔𝘩𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧', upper: '𝐴𝐵𝐶𝐷𝐸𝐹𝐺𝐻𝐼𝐽𝐾𝐿𝑀𝑁𝑂𝑃𝑄𝑅𝑆𝑇𝑈𝑉𝑊𝑋𝑌𝑍', digits: '𝟶𝟷𝟸𝟹𝟺𝟻𝟼𝟽𝟾𝟿' },
+    { key: 'script-bold', lower: '𝓪𝓫𝓬𝓭𝓮𝓯𝓰𝓱𝓲𝓳𝓴𝓵𝓶𝓷𝓸𝓹𝓺𝓻𝓼𝓽𝓾𝓿𝔀𝔁𝔂𝔃', upper: '𝓐𝓑𝓒𝓓𝓔𝓕𝓖𝓗𝓘𝓙𝓚𝓛𝓜𝓝𝓞𝓟𝓠𝓡𝓢𝓣𝓤𝓥𝓦𝓧𝓨𝓩', digits: '𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖𝟗' },
+    { key: 'mono', lower: '𝚊𝚋𝚌𝚍𝚎𝚏𝚐𝚑𝚒𝚓𝚔𝚕𝚖𝚗𝚘𝚙𝚚𝚛𝚜𝚝𝚞𝚟𝚠𝚡𝚢𝚣', upper: '𝙰𝙱𝙲𝙳𝙴𝙵𝙶𝙷𝙸𝙹𝙺𝙻𝙼𝙽𝙾𝙿𝚀𝚁𝚂𝚃𝚄𝚅𝚆𝚇𝚈𝚉', digits: '𝟶𝟷𝟸𝟹𝟺𝟻𝟼𝟽𝟾𝟿' },
+    { key: 'dwarf', lower: 'ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖ۹ʳˢᵗᵘᵛʷˣʸᶻ', upper: 'ᴬᴮᑦᴰᴱᶠᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾ۹ᴿᔆᵀᵁⱽᵂᕽᵞᙆ', digits: '⁰¹²³⁴⁵⁶⁷⁸⁹' },
+    { key: 'dwarf-ii', lower: 'ₐᵦ꜀𑀘ₑ𝔣₉ₕᵢⱼₖₗₘₙₒₚᵩᵣₛₜᵤᵥ⧢ₓᵧ₂', upper: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', digits: '₀₁₂₃₄₅₆₇₈₉' },
+    { key: 'fraktur', lower: '𝔞𝔟𝔠𝔡𝔢𝔣𝔤𝔥𝔦𝔧ƙ𝔩𝔪𝔫𝔬𝔭𝔮𝔯𝔰𝔱𝔲𝔳𝔴𝔵𝑦𝔷', upper: '𝒜𝔅ℭ𝔇𝔈𝔉𝔊ℌℑ𝔍𝔎𝔏𝔐𝔑𝔒𝔓𝔔ℜ𝔖𝔗𝔘𝒱𝒲𝔛𝒴𝒵', digits: '𝟶𝟷𝟸𝟹𝟺𝟻𝟼𝟽𝟾𝟿' },
+    { key: 'small-caps', lower: 'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘϙʀsᴛᴜᴠᴡxʏᴢ', upper: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', digits: '0123456789' }
   ];
 
   var FONT_BY_KEY = {};
@@ -308,7 +312,7 @@
      normalise span colour, unwrap anything else but keep its text */
   /* strike is tumblr's own strikethrough tag; s is what its editor sometimes
      hands back when a post is pasted in again. both have to survive export. */
-  var ALLOWED_TAGS = { B: 1, STRONG: 1, I: 1, EM: 1, SMALL: 1, A: 1, BR: 1, SPAN: 1, U: 1, STRIKE: 1, S: 1 };
+  var ALLOWED_TAGS = { B: 1, STRONG: 1, I: 1, EM: 1, SMALL: 1, A: 1, BR: 1, SPAN: 1, U: 1, STRIKE: 1, S: 1, BLOCKQUOTE: 1 };
   /* dropped whole, contents and all — unwrapping a script would print its code */
   var DROPPED_TAGS = { SCRIPT: 1, STYLE: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, META: 1, LINK: 1, TEMPLATE: 1 };
 
@@ -495,8 +499,10 @@
     var root = doc.getElementById('tsroot');
     if (!root) return '';
 
-    /* block wrappers become line breaks — tumblr wants <br>, not <div> */
-    Array.prototype.forEach.call(root.querySelectorAll('div,p,section,li,blockquote,ul,ol'), function (b) {
+    /* block wrappers become line breaks — tumblr wants <br>, not <div>.
+       blockquote is the exception: it is a tumblr tag in its own right, so it
+       goes out whole */
+    Array.prototype.forEach.call(root.querySelectorAll('div,p,section,li,ul,ol'), function (b) {
       if (b.previousSibling) b.parentNode.insertBefore(doc.createElement('br'), b);
       while (b.firstChild) b.parentNode.insertBefore(b.firstChild, b);
       b.remove();
@@ -550,7 +556,7 @@
       }
     });
 
-    Array.prototype.forEach.call(clean.querySelectorAll('b,i,strong,em,small,a,span'), function (el) {
+    Array.prototype.forEach.call(clean.querySelectorAll('b,i,strong,em,small,a,span,blockquote'), function (el) {
       if (!el.textContent.trim() && !el.querySelector('*')) el.remove();
     });
 
@@ -920,6 +926,168 @@
     function toggleSmall() { toggleElement('SMALL', 'small text', 'back to full size'); }
     function toggleStrike() { toggleElement('STRIKE', 'struck through', 'strike removed'); }
 
+    /* blockquote is a block, so its chip works on paragraphs: the run of lines
+       between solid enters (a blank line — two breaks with only whitespace
+       between). it toggles on/off, and never nests. */
+
+    /* length of a node in the flat stream: every character a text node holds,
+       every <br> one newline */
+    function flatLen(n) {
+      if (n.nodeType === 3) return n.nodeValue.length;
+      if (n.nodeName === 'BR') return 1;
+      var t = 0;
+      for (var i = 0; i < n.childNodes.length; i++) t += flatLen(n.childNodes[i]);
+      return t;
+    }
+
+    function flatIndexAt(node, offset) {
+      var out = null;
+      (function walk(n, base) {
+        if (out !== null) return;
+        if (n === node) {
+          if (n.nodeType === 3) { out = base + Math.min(offset, n.nodeValue.length); return; }
+          var add = 0;
+          for (var i = 0; i < offset && i < n.childNodes.length; i++) add += flatLen(n.childNodes[i]);
+          out = base + add;
+          return;
+        }
+        if (n.nodeType === 3 || n.nodeName === 'BR') return;
+        var at = base;
+        for (var j = 0; j < n.childNodes.length; j++) {
+          walk(n.childNodes[j], at);
+          if (out !== null) return;
+          at += flatLen(n.childNodes[j]);
+        }
+      })(pad, 0);
+      return out;
+    }
+
+    function pointAtFlat(idx) {
+      var res = null;
+      (function walk(n, base) {
+        if (res) return;
+        if (n.nodeType === 3) {
+          if (idx <= base + n.nodeValue.length) { res = { node: n, offset: Math.max(0, idx - base) }; return; }
+          return;
+        }
+        if (n.nodeName === 'BR') {
+          if (idx <= base) { res = { node: n, before: true }; return; }
+          return;
+        }
+        var at = base;
+        for (var i = 0; i < n.childNodes.length; i++) {
+          walk(n.childNodes[i], at);
+          if (res) return;
+          at += flatLen(n.childNodes[i]);
+        }
+      })(pad, 0);
+      if (!res) res = { node: pad, offset: pad.childNodes.length };
+      return res;
+    }
+
+    function flatStream() {
+      var s = '';
+      (function walk(n) {
+        if (n.nodeType === 3) { s += n.nodeValue; return; }
+        if (n.nodeName === 'BR') { s += '\n'; return; }
+        for (var i = 0; i < n.childNodes.length; i++) walk(n.childNodes[i]);
+      })(pad);
+      return s;
+    }
+
+    function toggleBlockquote() {
+      var sel = window.getSelection();
+      if (!sel.rangeCount) return flash('select some text first');
+      var r = sel.getRangeAt(0);
+      if (!pad.contains(r.commonAncestorContainer) && r.commonAncestorContainer !== pad) {
+        return flash('select some text first');
+      }
+      var flat = flatStream();
+      var selStart = flatIndexAt(r.startContainer, r.startOffset);
+      var selEnd = flatIndexAt(r.endContainer, r.endOffset);
+      if (selStart == null || selEnd == null) return;
+      if (selStart > selEnd) { var tmp = selStart; selStart = selEnd; selEnd = tmp; }
+
+      /* paragraphs: the flat stream between solid enters, a maximal run of
+         two or more breaks with only whitespace between them */
+      var paras = [], prev = 0, i = 0;
+      while (i < flat.length) {
+        if (flat.charAt(i) === '\n') {
+          var j = i + 1, end = i + 1, nl = 1;
+          while (j < flat.length) {
+            var c = flat.charAt(j);
+            if (c === '\n') { nl++; end = j + 1; j++; }
+            else if (c === ' ' || c === '\t' || c === '\u00a0') { j++; }
+            else break;
+          }
+          if (nl >= 2) {
+            paras.push({ a: prev, b: i });
+            prev = end;
+            i = end;
+            continue;
+          }
+        }
+        i++;
+      }
+      paras.push({ a: prev, b: flat.length });
+
+      var touched = paras.filter(function (p) {
+        if (selStart === selEnd) return p.a <= selStart && selStart <= p.b;
+        return p.b > selStart && p.a < selEnd;
+      }).filter(function (p) { return flat.slice(p.a, p.b).trim() !== ''; });
+      if (!touched.length) return flash('nothing to quote here');
+
+      var spanA = touched[0].a, spanB = touched[touched.length - 1].b;
+
+      /* the blockquotes this selection is already in */
+      var quotes = [], bqs = pad.querySelectorAll('blockquote');
+      for (var k = 0; k < bqs.length; k++) {
+        var bq = bqs[k], qa = flatIndexAt(bq, 0), qb = flatIndexAt(bq, bq.childNodes.length);
+        if (qa == null || qb == null) continue;
+        var hit = qa < spanB && qb > spanA;
+        if (!hit && selStart === selEnd && qa <= selStart && selStart <= qb) hit = true;
+        if (hit) quotes.push(bq);
+      }
+
+      if (quotes.length) {
+        /* off: lift the paragraph back out of its quote */
+        var first = null, last = null;
+        quotes.forEach(function (q) {
+          var p = q.parentNode;
+          if (!p) return;
+          while (q.firstChild) {
+            var kid = q.firstChild;
+            p.insertBefore(kid, q);
+            if (!first) first = kid;
+            last = kid;
+          }
+          p.removeChild(q);
+        });
+        if (first && last) {
+          var back = document.createRange();
+          back.setStartBefore(first);
+          back.setEndAfter(last);
+          sel.removeAllRanges();
+          sel.addRange(back);
+        }
+        sync();
+        return flash('blockquote removed');
+      }
+
+      var from = pointAtFlat(spanA), to = pointAtFlat(spanB);
+      var pr = document.createRange();
+      if (from.before) pr.setStartBefore(from.node); else pr.setStart(from.node, from.offset);
+      if (to.before) pr.setEndBefore(to.node); else pr.setEnd(to.node, to.offset);
+      var frag = pr.extractContents();
+      if (!frag.textContent.trim() && !frag.querySelector('br')) return flash('nothing to quote here');
+      var box = document.createElement('blockquote');
+      box.appendChild(frag);
+      pr.insertNode(box);
+      selectContents(box);
+      sync();
+      flash('blockquote');
+    }
+
     function doGradient() {
       var pal = activePalette();
       var r = selectionRange();
@@ -1213,8 +1381,10 @@
         b.type = 'button';
         b.className = 'chip font';
         b.dataset.font = f.key;
-        b.textContent = Array.from(f.lower)[0] + ' ' + f.label;
-        b.title = f.label + ' — set the selection in this style';
+        /* the button shows the style itself — a lowercase a and an uppercase
+           A in its own glyphs — rather than a name */
+        b.textContent = Array.from(f.lower)[0] + ' ' + Array.from(f.upper)[0];
+        b.title = 'set the selection in this style';
         b.addEventListener('mousedown', function (e) { e.preventDefault(); });
         b.addEventListener('click', function () { applyFontSelection(f.key); });
         row.appendChild(b);
@@ -1246,6 +1416,7 @@
         var f = btn.dataset.fmt;
         if (f === 'small') return toggleSmall();
         if (f === 'strike') return toggleStrike();
+        if (f === 'blockquote') return toggleBlockquote();
         document.execCommand(f === 'bold' ? 'bold' : 'italic');
         sync();
       });
@@ -1318,7 +1489,7 @@
         node = node.parentNode;
       }
       chain.forEach(function (anc) {
-        if (!/^(SPAN|B|I|STRONG|EM|SMALL|A|U|STRIKE|S)$/.test(anc.nodeName)) return;
+        if (!/^(SPAN|B|I|STRONG|EM|SMALL|A|U|STRIKE|S|BLOCKQUOTE)$/.test(anc.nodeName)) return;
         var shell = anc.cloneNode(false);
         shell.appendChild(frag);
         frag = document.createDocumentFragment();
@@ -1371,6 +1542,7 @@
       var css = state.theme === 'dark'
         ? 'body{margin:0;padding:24px 26px;background:#16181a;color:#d7d3cc;font:' + face + '}a{color:#a9b978}small{font-size:.85em}'
         : 'body{margin:0;padding:24px 26px;background:#fbfaf8;color:#1c1c1c;font:' + face + '}a{color:#8a5a00}small{font-size:.85em}';
+      css += 'blockquote{margin:0 0 0 1em;padding-left:.9em;border-left:2px solid rgba(128,128,128,.35)}';
       preview.srcdoc = '<!doctype html><meta charset="utf-8"><style>' + css +
         'body{word-wrap:break-word}</style><body>' + (html || '<span style="color:#6d6a65;font-family:system-ui;font-size:12px">nothing yet</span>');
     }
@@ -1759,6 +1931,7 @@
       wrapInline: wrapInline, applyFontSelection: applyFontSelection,
       respaceSelection: respaceSelection, insertChar: insertChar,
       clearColourSelection: clearColourSelection, toggleMarkSelection: toggleMarkSelection,
+      toggleBlockquote: toggleBlockquote,
       copyPayload: copyPayload, undoOne: undoOne, redoOne: redoOne,
       historyDepth: function () { return historyStack.length; },
       currentHTML: currentHTML, state: state

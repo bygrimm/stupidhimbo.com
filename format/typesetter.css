@@ -149,6 +149,7 @@ button:focus-visible, [contenteditable]:focus-visible, input:focus-visible {
 }
 .pad:empty::before { content: attr(data-placeholder); color: var(--dim); font-size: .8rem; }
 .pad b, .pad strong { color: var(--text); }
+.pad blockquote { margin: .2rem 0; padding-left: .85rem; border-left: 2px solid var(--rule); }
 
 .out-head {
   display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap;
