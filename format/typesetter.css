@@ -148,13 +148,13 @@ button:focus-visible, [contenteditable]:focus-visible, input:focus-visible {
   word-break: break-word;
 }
 .pad:empty::before { content: attr(data-placeholder); color: var(--dim); font-size: .8rem; }
-.pad b, .pad strong { color: var(--text); }
+/* no colour override on b/strong: the pad must look exactly like the preview,
+   and a bold run inside a colour span used to turn grey here only */
 .pad blockquote { margin: .2rem 0; padding-left: .85rem; border-left: 2px solid var(--rule); }
 /* the "light dash" toggle flips the preview to the light blog face — the pad
    follows it, so what you type is read on the ground the post will land in */
 .pad.light { background: #fbfaf8; color: #1c1c1c; }
 .pad.light:empty::before { color: #6d6a65; }
-.pad.light b, .pad.light strong { color: #1c1c1c; }
 .pad.light blockquote { border-left-color: rgba(128, 128, 128, .35); }
 
 .out-head {
